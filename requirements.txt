@@ -1,0 +1,8 @@
+# DutyBridge SEO bot — Python dependencies.
+# Pinned to compatible major versions; bump deliberately, not casually.
+
+supabase>=2.7,<3        # service-role Postgres reads/writes (bypasses RLS)
+requests>=2.31,<3       # OpenClaw gateway + Unsplash HTTP calls
+python-dotenv>=1.0,<2   # loads seo-bot/.env into the environment
+python-slugify>=8.0,<9  # title -> unique, URL-safe blog_posts.slug
+pytest>=8.0,<9          # offline unit tests (slug + JSON parsing)

@@ -1,0 +1,10 @@
+# Secrets — never commit real credentials.
+.env
+
+# Python artifacts.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.deps/
+.pytest_cache/

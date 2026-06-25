@@ -1,0 +1,150 @@
+"""Assembles and inserts a draft blog post.
+
+Turns a validated `Draft` into a `blog_posts` row, resolving the UUID foreign
+keys (`country_id`, `category_id`), computing read time, deduping by slug, and
+forcing the post to land as a *draft* — `is_published = false`,
+`published_at = None` — so a human reviews it before it goes live.
+
+After a successful insert the function also calls the Next.js revalidation
+endpoint so the public site's `unstable_cache` (1-hour TTL) is busted
+immediately instead of waiting for the next cache expiry.
+
+The post-filter here is the belt-and-suspenders half of niche enforcement: a
+draft whose category doesn't resolve to a real `categories` row is rejected.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import requests
+from slugify import slugify
+
+from . import db as db_mod
+from .models import Category, Country, Draft
+
+# Type-only: the supabase Client is only used in annotations here.
+if TYPE_CHECKING:
+    from supabase import Client
+
+# Average adult reading speed; used to estimate read_time_mins from word count.
+_WORDS_PER_MINUTE = 200
+
+
+@dataclass(frozen=True)
+class PublishResult:
+    """Outcome of attempting to publish one draft."""
+
+    slug: str
+    status: str  # "created" | "skipped-duplicate" | "rejected"
+    detail: str = ""
+
+
+def _read_time(content: str) -> int:
+    """Estimate read time in minutes from the body word count (min 1)."""
+    words = len(content.split())
+    return max(1, round(words / _WORDS_PER_MINUTE))
+
+
+def _resolve_category(draft_category: str, categories: list[Category]) -> Category | None:
+    """Match the model's category string to a real category (case-insensitive).
+
+    Returns None when the model invented a category we don't carry — the signal
+    `publish_draft` uses to reject an off-niche draft.
+    """
+    target = draft_category.strip().casefold()
+    for c in categories:
+        if c.name.casefold() == target or c.slug.casefold() == target:
+            return c
+    return None
+
+
+def build_row(
+    draft: Draft, country: Country, category: Category | None, cover_url: str | None, author: str
+) -> dict:
+    """Assemble the `blog_posts` insert payload for a draft.
+
+    Always sets `is_published = False` / `published_at = None`. Omits `id` and
+    `updated_at` so Postgres fills its defaults. Pure (no I/O) for easy review.
+    """
+    return {
+        "title": draft.title,
+        "slug": slugify(draft.title),
+        "content": draft.content,
+        "meta_description": draft.meta_description or None,
+        "cover_image_url": cover_url,
+        "author": author,
+        "read_time_mins": _read_time(draft.content),
+        "is_featured": False,
+        "is_published": False,  # drafts only — human reviews before publishing
+        "published_at": None,
+        "country_id": country.id,
+        "category_id": category.id if category else None,
+    }
+
+
+def _revalidate(site_url: str, token: str, tag: str) -> None:
+    """Tell the Next.js server to bust the cache for `tag`.
+
+    Called after a successful insert so the public site picks up the new
+    post immediately instead of waiting for the 1-hour `unstable_cache` TTL.
+    Failures are logged but never crash the caller — a missed revalidation
+    is at worst a 1-hour delay in the post appearing.
+    """
+    if not site_url or not token:
+        return
+    try:
+        resp = requests.post(
+            f"{site_url}/api/revalidate?tag={tag}",
+            headers={"authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        if not resp.ok:
+            print(f"  ! revalidation failed ({resp.status_code}): {resp.text[:200]}")
+    except requests.RequestException as err:
+        print(f"  ! revalidation error: {err}")
+
+
+def publish_draft(
+    db: Client,
+    draft: Draft,
+    country: Country,
+    categories: list[Category],
+    cover_url: str | None,
+    author: str,
+    *,
+    dry_run: bool = False,
+    site_url: str = "",
+    revalidation_token: str = "",
+) -> PublishResult:
+    """Validate, dedupe, and insert a draft. No DB write when `dry_run`.
+
+    Order matters: reject off-niche category first, then skip duplicate slugs,
+    then insert. `dry_run` runs every check and assembles the row but stops
+    before the insert so `main --dry-run` is side-effect free.
+
+    When `site_url` and `revalidation_token` are provided the function calls
+    `{site_url}/api/revalidate?tag=posts` after a successful insert to bust
+    the Next.js cache immediately.
+    """
+    slug = slugify(draft.title)
+
+    # Post-filter: an unresolvable category means the model strayed off-niche.
+    category = _resolve_category(draft.category, categories)
+    if category is None:
+        return PublishResult(
+            slug, "rejected", f"category {draft.category!r} is not a known category"
+        )
+
+    if db_mod.slug_exists(db, slug):
+        return PublishResult(slug, "skipped-duplicate", "slug already in blog_posts")
+
+    row = build_row(draft, country, category, cover_url, author)
+
+    if dry_run:
+        return PublishResult(slug, "created", "dry-run (not inserted)")
+
+    db_mod.insert_draft(db, row)
+    _revalidate(site_url, revalidation_token, "posts")
+    return PublishResult(slug, "created")
