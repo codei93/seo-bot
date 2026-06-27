@@ -70,19 +70,20 @@ def _to_draft(obj: dict) -> Draft:
 
 
 def generate_draft(
-    cfg: Config, ctx: CountryContext, all_categories: list[str], *, category: str
+    cfg: Config, ctx: CountryContext, all_categories: list[str], *, category: str, keyword: str
 ) -> Draft:
     """Run the agent for one country and return a validated Draft.
 
     *category* selects which product category the article is about — the
     caller (``main``) is responsible for picking one (random or CLI override)
-    so the model doesn't default to Electronics every run.
+    so the model doesn't default to Electronics every run. *keyword* is the
+    article's title and SEO focus.
 
     One retry: if the first reply doesn't yield valid contract JSON, we append
     ``JSON_RETRY_NUDGE`` and ask again before giving up.
     """
     allowed_countries = [ctx.country.name]
-    system = prompts.system_prompt(allowed_countries, all_categories)
+    system = prompts.system_prompt(allowed_countries, all_categories, keyword=keyword)
     rate_lines = filter_rate_lines(ctx, category)
     user = prompts.user_prompt(
         ctx.country.name,
@@ -90,6 +91,7 @@ def generate_draft(
         ctx.country.de_minimis_usd,
         rate_lines,
         category=category,
+        keyword=keyword,
     )
     messages = [
         {"role": "user", "content": f"{system}\n\n{user}"},

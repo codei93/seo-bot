@@ -44,8 +44,8 @@ def test_resolve_category_returns_none_for_unknown():
     assert _resolve_category("Jewelry", _CATEGORIES) is None
 
 
-def test_build_row_forces_draft_state():
-    """Every assembled row must be an unpublished draft with FKs resolved."""
+def test_build_row_defaults_to_draft():
+    """Without publish=True the row must be an unpublished draft."""
     row = build_row(_DRAFT, _COUNTRY, _CATEGORIES[0], "https://img", "DutyBridge")
     assert row["is_published"] is False
     assert row["published_at"] is None
@@ -53,4 +53,15 @@ def test_build_row_forces_draft_state():
     assert row["category_id"] == "cat-elec"
     assert row["cover_image_url"] == "https://img"
     # id / updated_at are left to Postgres defaults.
+    assert "id" not in row and "updated_at" not in row
+
+
+def test_build_row_publish_flag():
+    """With publish=True the row must be live with a timestamp."""
+    row = build_row(_DRAFT, _COUNTRY, _CATEGORIES[0], "https://img", "DutyBridge", publish=True)
+    assert row["is_published"] is True
+    assert row["published_at"] is not None
+    assert row["country_id"] == "c-uuid"
+    assert row["category_id"] == "cat-elec"
+    assert row["cover_image_url"] == "https://img"
     assert "id" not in row and "updated_at" not in row

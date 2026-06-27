@@ -17,14 +17,18 @@ from __future__ import annotations
 REQUIRED_KEYS = ("title", "meta_description", "content", "category", "image_query")
 
 
-def system_prompt(allowed_countries: list[str], categories: list[str]) -> str:
+def system_prompt(allowed_countries: list[str], categories: list[str], *, keyword: str) -> str:
     """Build the system prompt that fixes the niche and output contract.
 
     `allowed_countries` / `categories` come straight from Supabase, so the niche
-    tracks the live data — add a country to the DB and it appears here next run.
+    tracks the live data. *keyword* is the article's title and SEO focus.
     """
     country_list = ", ".join(allowed_countries)
     category_list = ", ".join(categories)
+    title_instruction = (
+        f'  "title": "{keyword} — becomes the page title and h1 heading. '
+        f'50-70 chars, search-friendly."'
+    )
     return f"""You are the content writer for DutyPricing, a cross-border customs \
 duty calculator for African countries.
 
@@ -52,13 +56,15 @@ KEYWORD CONSISTENCY — same keyword must appear in all three:
 
 OUTPUT — respond with a JSON object in a ```json fenced block:
 {{
-  "title": "THE KEYWORD — becomes the page title and h1 heading. 50-70 chars, \
-search-friendly, contains the target country and category.",
+{title_instruction},
   "meta_description": "Compelling SEO meta description, 140-160 chars",
   "category": "exactly one of the allowed categories",
-  "image_query": "Short Unsplash search describing a concrete, real-world visual scene \
-relevant to the topic (e.g. 'shipping containers port' or 'cargo plane unloading' or \
-'warehouse shelves electronics' — NOT abstract concepts like 'import duty regulations')",
+  "image_query": "Short Unsplash search (2-4 words) of a real visual scene related to \
+imports, customs, taxes, or trade. Tie it to the keyword's product context. \
+Good: 'customs inspection cargo', 'port container terminal', 'import tax documents', \
+'customs declaration desk', 'cargo ship unloading', 'port customs clearance'. \
+Bad: broad terms like 'electronics', vague scenes like 'warehouse shelves', \
+or anything with a country name.",
   "content": "The full article body in Markdown. 1000-1500 words. Use ## headings, \
 short paragraphs separated by blank lines, and a worked landed-cost example \
 using the given rates. KEYWORD CONSISTENCY: the first sentence or first paragraph \
@@ -67,17 +73,19 @@ MUST contain the exact title string (or natural case-insensitive variant)."
 Do not add commentary before or after the JSON block."""
 
 
-def user_prompt(country: str, currency: str, de_minimis_usd: float, rate_lines: list[str], *, category: str) -> str:
+def user_prompt(country: str, currency: str, de_minimis_usd: float, rate_lines: list[str], *, category: str, keyword: str) -> str:
     """Build the per-article instruction with the target country's real rates.
 
     *rate_lines* should already be filtered to only the target *category* so
-    the model sees exactly one rate line.
+    the model sees exactly one rate line. *keyword* is the article's title
+    and SEO focus.
     """
     rates_block = "\n".join(rate_lines) if rate_lines else "(no category rates on file)"
     de_minimis = (
         f"${de_minimis_usd:.0f} USD" if de_minimis_usd > 0 else "no de-minimis relief"
     )
-    return f"""Write one article about importing {category} into {country}.
+    topic = keyword
+    return f"""Write one article about: {topic}
 
 Target country: {country}
 Product category: {category}
@@ -88,9 +96,9 @@ REAL tax rates from the DutyPricing database (quote these exactly):
 {rates_block}
 
 Steps:
-1. Search the web for current context and recent changes about importing \
-{category} into {country}.
-2. Write the article about importing {category} into {country}.
+1. Search the web for current context and recent changes about \
+importing {category} into {country}.
+2. Write the article about {topic}.
 3. Include a worked example computing the landed cost on a sample order using \
 the exact rates above.
 4. Ensure keyword consistency: the `title` value must appear verbatim (case-insensitive) \

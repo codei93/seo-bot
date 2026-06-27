@@ -63,3 +63,12 @@ class Draft:
     content: str
     category: str
     image_query: str
+
+
+@dataclass(frozen=True)
+class KeywordTarget:
+    """An unused keyword row from seo_keywords with its resolved country."""
+
+    keyword: str
+    country: Country
+    category: str | None  # None means "pick randomly at generation time"

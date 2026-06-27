@@ -61,13 +61,19 @@ def _resolve_category(draft_category: str, categories: list[Category]) -> Catego
 
 
 def build_row(
-    draft: Draft, country: Country, category: Category | None, cover_url: str | None, author: str
+    draft: Draft, country: Country, category: Category | None, cover_url: str | None, author: str,
+    publish: bool = False,
 ) -> dict:
     """Assemble the `blog_posts` insert payload for a draft.
 
-    Always sets `is_published = False` / `published_at = None`. Omits `id` and
-    `updated_at` so Postgres fills its defaults. Pure (no I/O) for easy review.
+    When *publish* is ``True`` the post is set live immediately via
+    ``is_published = True`` / ``published_at = now``.  Otherwise it lands as a
+    draft (``is_published = False`` / ``published_at = None``).
+
+    Omits `id` and `updated_at` so Postgres fills its defaults.  Pure (no
+    I/O) for easy review.
     """
+    from datetime import datetime, timezone
     return {
         "title": draft.title,
         "slug": slugify(draft.title),
@@ -77,8 +83,8 @@ def build_row(
         "author": author,
         "read_time_mins": _read_time(draft.content),
         "is_featured": False,
-        "is_published": False,  # drafts only — human reviews before publishing
-        "published_at": None,
+        "is_published": publish,
+        "published_at": datetime.now(timezone.utc).isoformat() if publish else None,
         "country_id": country.id,
         "category_id": category.id if category else None,
     }
@@ -115,6 +121,7 @@ def publish_draft(
     author: str,
     *,
     dry_run: bool = False,
+    publish: bool = False,
     site_url: str = "",
     revalidation_token: str = "",
 ) -> PublishResult:
@@ -140,7 +147,7 @@ def publish_draft(
     if db_mod.slug_exists(db, slug):
         return PublishResult(slug, "skipped-duplicate", "slug already in blog_posts")
 
-    row = build_row(draft, country, category, cover_url, author)
+    row = build_row(draft, country, category, cover_url, author, publish=publish)
 
     if dry_run:
         return PublishResult(slug, "created", "dry-run (not inserted)")

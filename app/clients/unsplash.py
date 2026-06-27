@@ -11,6 +11,8 @@ Cover images are optional — if Unsplash isn't configured or returns nothing,
 
 from __future__ import annotations
 
+import random
+
 import requests
 
 from config import Config
@@ -45,11 +47,15 @@ def fetch_cover(cfg: Config, *queries: str) -> str | None:
 
 
 def _search_one(cfg: Config, query: str) -> dict | None:
-    """Return the top landscape photo object for `query`, or None."""
+    """Return a random landscape photo object for `query`, or None.
+
+    Fetches up to 5 top results and picks one at random so the same query
+    returns different images across posts.
+    """
     try:
         resp = requests.get(
             _SEARCH_URL,
-            params={"query": query, "per_page": 1, "orientation": "landscape"},
+            params={"query": query, "per_page": 5, "orientation": "landscape"},
             headers={"Authorization": f"Client-ID {cfg.unsplash_key}"},
             timeout=20,
         )
@@ -57,7 +63,7 @@ def _search_one(cfg: Config, query: str) -> dict | None:
         results = resp.json().get("results") or []
     except (requests.RequestException, ValueError):
         return None
-    return results[0] if results else None
+    return random.choice(results) if results else None
 
 
 def _trigger_download(cfg: Config, photo: dict) -> None:
