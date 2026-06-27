@@ -46,7 +46,7 @@ def get_countries(db: Client) -> list[Country]:
     """
     res = (
         db.table("countries")
-        .select("id, name, code, currency_code, de_minimis_usd, is_active")
+        .select("id, name, code, currency_code, de_minimis_usd, is_active, description, meta_description, how_duties_calculated, example_calculation")
         .eq("is_active", True)
         .order("name")
         .execute()
@@ -58,6 +58,10 @@ def get_countries(db: Client) -> list[Country]:
             code=r["code"],
             currency_code=r["currency_code"],
             de_minimis_usd=float(r.get("de_minimis_usd") or 0),
+            description=r.get("description"),
+            meta_description=r.get("meta_description"),
+            how_duties_calculated=r.get("how_duties_calculated"),
+            example_calculation=r.get("example_calculation"),
         )
         for r in res.data
     ]

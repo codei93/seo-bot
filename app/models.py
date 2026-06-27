@@ -18,6 +18,10 @@ class Country:
     code: str
     currency_code: str
     de_minimis_usd: float
+    description: str | None = None
+    meta_description: str | None = None
+    how_duties_calculated: str | None = None
+    example_calculation: str | None = None
 
 
 @dataclass(frozen=True)
