@@ -45,9 +45,15 @@ rates.
 - Search the web for current context and recent rate changes — but the \
 percentages you state must match the database figures you are given.
 
+KEYWORD CONSISTENCY — same keyword must appear in all three:
+- The `title` field IS your keyword. It becomes both the page <title> tag and the <h1> heading.
+- The first sentence or first paragraph of `content` MUST contain the exact title string \
+(natural case-insensitive variant is fine).
+
 OUTPUT — respond with a JSON object in a ```json fenced block:
 {{
-  "title": "Specific, search-friendly H1 (<= 70 chars)",
+  "title": "THE KEYWORD — becomes the page title and h1 heading. 50-70 chars, \
+search-friendly, contains the target country and category.",
   "meta_description": "Compelling SEO meta description, 140-160 chars",
   "category": "exactly one of the allowed categories",
   "image_query": "Short Unsplash search describing a concrete, real-world visual scene \
@@ -55,7 +61,8 @@ relevant to the topic (e.g. 'shipping containers port' or 'cargo plane unloading
 'warehouse shelves electronics' — NOT abstract concepts like 'import duty regulations')",
   "content": "The full article body in Markdown. 1000-1500 words. Use ## headings, \
 short paragraphs separated by blank lines, and a worked landed-cost example \
-using the given rates."
+using the given rates. KEYWORD CONSISTENCY: the first sentence or first paragraph \
+MUST contain the exact title string (or natural case-insensitive variant)."
 }}
 Do not add commentary before or after the JSON block."""
 
@@ -86,6 +93,8 @@ Steps:
 2. Write the article about importing {category} into {country}.
 3. Include a worked example computing the landed cost on a sample order using \
 the exact rates above.
+4. Ensure keyword consistency: the `title` value must appear verbatim (case-insensitive) \
+in the first sentence or first paragraph of `content`.
 
 Return ONLY the JSON block described in your instructions."""
 
