@@ -56,13 +56,64 @@ class CountryContext:
 
 @dataclass(frozen=True)
 class Draft:
-    """A validated article draft returned by the agent."""
+    """A validated article draft returned by the agent.
+
+    The first five fields are the original flat contract. `tldr`,
+    `keyword_cluster`, and `faqs` are the richer fields added to mirror brief's
+    structured output. Collections are tuples so the dataclass stays hashable
+    (frozen + mutable defaults don't mix).
+    """
 
     title: str
     meta_description: str
     content: str
     category: str
     image_query: str
+    tldr: str = ""
+    keyword_cluster: tuple[str, ...] = ()
+    faqs: tuple[dict, ...] = ()  # ({"question": ..., "answer": ...}, ...)
+
+
+@dataclass(frozen=True)
+class ResearchResult:
+    """Structured output of the SERP-research phase (`research.research_serp`).
+
+    Small by design — a weak model parses a tight contract far more reliably
+    than one big nested object — and every field degrades to a deterministic
+    fallback so a flaky search never hard-fails the run.
+    """
+
+    format: str                      # guide | list | tutorial | comparison | news
+    word_count_target: int           # clamped to [900, 1800]
+    h2_topics: tuple[str, ...]        # SERP H2 union + 1-2 gap topics
+    paa_questions: tuple[str, ...]    # mined People-Also-Ask → feed faqs[]
+
+
+@dataclass(frozen=True)
+class Link:
+    """One link the writer may use, with a suggested anchor.
+
+    Internal links are built from real DB rows; external links come from the
+    curated `references/sources.md` allow-list. Either way the URL is known-good
+    before it reaches the model, and `links.validate_links` strips anything the
+    model emits that isn't on the supplied set.
+    """
+
+    url: str
+    suggested_anchor: str
+    external: bool = False
+
+
+@dataclass(frozen=True)
+class LinkContext:
+    """The internal + external links handed to one article's write call."""
+
+    internal: tuple[Link, ...] = ()
+    external: tuple[Link, ...] = ()
+
+    def allowed_urls(self) -> set[str]:
+        """Every URL the writer is permitted to link to (for validation)."""
+        return {l.url for l in self.internal} | {l.url for l in self.external}
 
 
 @dataclass(frozen=True)

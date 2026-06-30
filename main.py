@@ -28,10 +28,26 @@ import sys
 from config import Config
 from app import db as db_mod
 from app.clients import unsplash
-from app.generation import keywords, writer
+from app.generation import keywords, links as links_mod, research, writer
+from app.generation.references import default_refs
 from app.models import Category, Country, KeywordTarget
 from app.publish import publish_draft
 from app.db import create_admin_client
+
+# Total stages in the per-article trace (see `_stage`).
+_TOTAL_STAGES = 7
+
+
+def _stage(n: int, label: str, mark: str = "✓", detail: str = "") -> None:
+    """Print one line of the per-article progress trace.
+
+    `mark` is '…' for an in-progress slow stage, '✓' on success, '✗' on failure.
+    Slow stages print twice (… then ✓/✗) so the operator sees activity.
+    """
+    line = f"  [{n}/{_TOTAL_STAGES}] {label:<13} {mark}"
+    if detail:
+        line += f" {detail}"
+    print(line)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -127,7 +143,11 @@ def _generate_for_target(
     dry_run: bool,
     publish: bool = False,
 ) -> int:
-    """Generate and publish one article for *target*. Returns 1 on error, 0 on success."""
+    """Generate and publish one article for *target*. Returns 1 on error, 0 on success.
+
+    Pipeline (7 stages, traced via `_stage`):
+    cluster → links → research → write → cover → publish → mark used.
+    """
     ctx = keywords.build_context(target.country, categories, rates)
     if not ctx.rate_lines:
         print(f"  ! no tax_rates on file for {target.country.name} — skipping")
@@ -146,16 +166,53 @@ def _generate_for_target(
         print(f"  ✗ {err}")
         return 1
 
-    print(f"→ {target.country.name} ({category}) [{target.keyword}]")
+    # Resolve the category name to a UUID for seo_keywords upsert.
+    category_id: str | None = None
+    for c in categories:
+        if c.name == category:
+            category_id = c.id
+            break
 
+    print(f"→ {target.country.name} ({category}) [{target.keyword}]")
+    refs = default_refs()
+
+    # 1. Keyword cluster (pure Python).
+    cluster = research.build_cluster(target.keyword, target.country, category)
+    _stage(1, "cluster", detail=f"{len(cluster)} phrases")
+
+    # 2. Link context (DB internal + allow-listed external).
+    link_ctx = links_mod.build_links(db, target.country, category, refs=refs)
+    _stage(2, "links", detail=f"{len(link_ctx.internal)} internal, {len(link_ctx.external)} external")
+
+    # 3. SERP research (the web_search agent call — slow).
+    _stage(3, "research", mark="…", detail="web_search")
+    try:
+        serp, used_fallback = research.research_serp(cfg, target.keyword, target.country, category)
+    except Exception as err:
+        _stage(3, "research", mark="✗", detail=str(err))
+        return 1
+    fb = " (fallback — search empty)" if used_fallback else ""
+    _stage(3, "research", detail=f"{serp.format}, {serp.word_count_target}w, {len(serp.h2_topics)} H2s, {len(serp.paa_questions)} PAA{fb}")
+
+    # 4. Write draft (no web_search — slow).
+    _stage(4, "write draft", mark="…", detail="generating")
     try:
         draft = writer.generate_draft(
-            cfg, ctx, category_names, category=category, keyword=target.keyword
+            cfg, ctx, category_names,
+            category=category, keyword=target.keyword,
+            research=serp, cluster=cluster, links=link_ctx, refs=refs,
         )
     except Exception as err:
-        print(f"  ✗ generation failed: {err}")
+        _stage(4, "write draft", mark="✗", detail=str(err))
         return 1
+    words = len(draft.content.split())
+    n_int, n_ext = links_mod.count_links(draft.content, link_ctx.allowed_urls())
+    faq_note = f"{len(draft.faqs)} faqs"
+    if len(draft.faqs) < 6:
+        faq_note += " (degraded)"
+    _stage(4, "write draft", detail=f"{words:,} words, {faq_note}, {n_int} int / {n_ext} ext links")
 
+    # 5. Cover image (Unsplash, hero-only).
     cover = unsplash.fetch_cover(
         cfg,
         draft.image_query,
@@ -164,34 +221,44 @@ def _generate_for_target(
         "import tax documents",
         "customs clearance port",
     )
+    _stage(5, "cover image", mark="✓" if cover else "✗", detail="unsplash hero" if cover else "no cover")
 
+    # 6. Publish (insert draft / dry-run).
     result = publish_draft(
         db, draft, target.country, categories, cover, cfg.post_author,
         dry_run=dry_run,
         publish=publish,
         site_url=cfg.site_url,
         revalidation_token=cfg.revalidation_token,
+
     )
-
-    cover_note = "with cover" if cover else "no cover"
-    print(f"  {result.status}: {result.slug} ({cover_note})")
+    pub_mark = "✓" if result.status in ("created",) else "✗"
+    pub_detail = f"{result.status}: {result.slug}"
     if result.detail:
-        print(f"    {result.detail}")
+        pub_detail += f" — {result.detail}"
+    _stage(6, "publish", mark=pub_mark, detail=pub_detail)
 
+    # 7. Mark keyword used.
     if target.keyword and result.status == "created":
-        db_mod.upsert_keyword(db, target.keyword, target.country.id)
+        db_mod.upsert_keyword(db, target.keyword, target.country.id, category_id=category_id)
         if not dry_run:
             db_mod.mark_keyword_is_used(db, target.keyword)
-            print(f"    keyword marked used")
+            _stage(7, "mark used", detail="keyword marked used")
         else:
-            print(f"    keyword would be marked used (dry-run)")
+            _stage(7, "mark used", detail="would mark used (dry-run)")
+    else:
+        _stage(7, "mark used", mark="·", detail="skipped (not created)")
 
     if dry_run:
-        print(f"    title: {draft.title}")
+        print(f"    title:    {draft.title}")
         print(f"    category: {draft.category}")
+        print(f"    tldr:     {draft.tldr}")
+        print(f"    cluster:  {', '.join(draft.keyword_cluster)}")
+        print(f"    faqs:     {len(draft.faqs)} — {[f['question'] for f in draft.faqs][:3]}")
+        print(f"    links:    {n_int} internal, {n_ext} external (allow-listed)")
         print(f"    body[:200]: {draft.content[:200]!r}")
 
-    return 0
+    return 0 if result.status != "rejected" else 1
 
 
 def main(argv: list[str]) -> int:

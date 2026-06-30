@@ -1,26 +1,40 @@
-"""Runs the blog-writing agent and parses its JSON draft.
+"""Runs the blog-writing agent and parses its richer JSON draft.
 
-Wraps the prompt assembly (`prompts`), the agent call (`openclaw`), and the
-fragile part — coaxing a clean JSON object out of a model that likes to wrap
-its answer in prose or stray fences. `extract_json` is pure and unit-tested
-offline (`tests/test_parse.py`).
+Wraps prompt assembly (`prompts`), the agent call (`openclaw`), and the fragile
+part — coaxing a clean, contract-valid object out of a weak model. The contract
+now carries `tldr`, `keyword_cluster`, and `faqs[]` on top of the original flat
+fields. Non-critical fields soft-degrade rather than binning an otherwise good
+body: a missing/short cluster falls back to the Python-built one, a missing tldr
+is derived from the content, and FAQs accept `MIN_FAQS` on the retry pass.
+
+`extract_json` and the coercion helpers are pure and unit-tested offline
+(`tests/test_parse.py`).
 """
 
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from config import Config
 from ..clients import openclaw
-from ..models import CountryContext, Draft
+from ..models import CountryContext, Draft, LinkContext, ResearchResult
+from . import links as links_mod
 from . import prompts
 from .keywords import filter_rate_lines
+from .references import Refs, default_refs
+
+if TYPE_CHECKING:
+    pass
 
 
 # Matches a ```json ... ``` fenced block (the contract) — the happy path.
 _FENCED_JSON = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+
+
+class FaqsShortfall(ValueError):
+    """Raised when a draft parses cleanly but has fewer than the required FAQs."""
 
 
 def extract_json(text: str) -> dict:
@@ -51,39 +65,107 @@ def extract_json(text: str) -> dict:
     raise ValueError("No parseable JSON object found in model output.")
 
 
-def _to_draft(obj: dict) -> Draft:
+def _coerce_faqs(value) -> tuple[dict, ...]:
+    """Return only well-formed FAQ entries: {question, answer} both non-empty."""
+    if not isinstance(value, list):
+        return ()
+    out: list[dict] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        q = str(item.get("question", "")).strip()
+        a = str(item.get("answer", "")).strip()
+        if q and a:
+            out.append({"question": q, "answer": a})
+    return tuple(out)
+
+
+def _coerce_cluster(value, fallback: tuple[str, ...]) -> tuple[str, ...]:
+    """Coerce the model's cluster to a clean tuple, falling back when unusable."""
+    if isinstance(value, list):
+        cleaned = tuple(str(x).strip() for x in value if str(x).strip())
+        if len(cleaned) >= 4:
+            return cleaned[:6]
+    return fallback
+
+
+def _derive_tldr(content: str) -> str:
+    """Fallback TL;DR: the first 1-2 sentences of the body."""
+    text = re.sub(r"^#+.*$", "", content, flags=re.MULTILINE).strip()
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    return " ".join(sentences[:2]).strip()
+
+
+def _to_draft(
+    obj: dict,
+    *,
+    fallback_cluster: tuple[str, ...] = (),
+    allowed_urls: set[str] | None = None,
+    min_faqs: int = prompts.MIN_FAQS,
+) -> Draft:
     """Validate the parsed object against the contract and coerce to a Draft.
 
-    Raises ValueError on missing/empty required keys so the caller treats it the
-    same as a parse failure (retry, then skip).
+    Raises ValueError on a missing/empty *hard* field (title, meta, content,
+    category, image_query). `tldr` is derived if absent; `keyword_cluster` falls
+    back to `fallback_cluster`. FAQs are coerced and, if fewer than `min_faqs`
+    valid entries remain, a `FaqsShortfall` is raised so the caller can nudge
+    for more before soft-degrading. When `allowed_urls` is given, links in the
+    body whose URL isn't allowed are stripped.
     """
-    missing = [k for k in prompts.REQUIRED_KEYS if not str(obj.get(k, "")).strip()]
+    hard = ("title", "meta_description", "content", "category", "image_query")
+    missing = [k for k in hard if not str(obj.get(k, "")).strip()]
     if missing:
         raise ValueError(f"Draft is missing required field(s): {', '.join(missing)}")
+
+    content = str(obj["content"]).strip()
+    if allowed_urls is not None:
+        content, _ = links_mod.validate_links(content, allowed_urls)
+
+    faqs = _coerce_faqs(obj.get("faqs"))
+    if len(faqs) < min_faqs:
+        raise FaqsShortfall(f"Draft has {len(faqs)} valid FAQ(s); need at least {min_faqs}.")
+
+    tldr = str(obj.get("tldr", "")).strip() or _derive_tldr(content)
+    cluster = _coerce_cluster(obj.get("keyword_cluster"), fallback_cluster)
+
     return Draft(
         title=str(obj["title"]).strip(),
         meta_description=str(obj["meta_description"]).strip(),
-        content=str(obj["content"]).strip(),
+        content=content,
         category=str(obj["category"]).strip(),
         image_query=str(obj["image_query"]).strip(),
+        tldr=tldr,
+        keyword_cluster=cluster,
+        faqs=faqs,
     )
 
 
 def generate_draft(
-    cfg: Config, ctx: CountryContext, all_categories: list[str], *, category: str, keyword: str
+    cfg: Config,
+    ctx: CountryContext,
+    all_categories: list[str],
+    *,
+    category: str,
+    keyword: str,
+    research: ResearchResult,
+    cluster: list[str],
+    links: LinkContext,
+    refs: Refs | None = None,
 ) -> Draft:
-    """Run the agent for one country and return a validated Draft.
+    """Run the write agent for one article and return a validated Draft.
 
-    *category* selects which product category the article is about — the
-    caller (``main``) is responsible for picking one (random or CLI override)
-    so the model doesn't default to Electronics every run. *keyword* is the
-    article's title and SEO focus.
-
-    One retry: if the first reply doesn't yield valid contract JSON, we append
-    ``JSON_RETRY_NUDGE`` and ask again before giving up.
+    Consumes the SERP *research*, the keyword *cluster*, and the *links* context
+    built upstream. Does NOT use web_search (research already did). Two attempts:
+    a parse/contract failure retries with `JSON_RETRY_NUDGE`; a FAQ shortfall
+    retries with `FAQS_RETRY_NUDGE` and then soft-degrades to `MIN_FAQS`.
     """
-    allowed_countries = [ctx.country.name]
-    system = prompts.system_prompt(allowed_countries, all_categories, keyword=keyword)
+    refs = refs or default_refs()
+    allowed = links.allowed_urls()
+    fallback_cluster = tuple(cluster)
+
+    system = prompts.system_prompt(
+        [ctx.country.name], all_categories, keyword=keyword, refs=refs
+    )
     rate_lines = filter_rate_lines(ctx, category)
     user = prompts.user_prompt(
         ctx.country.name,
@@ -92,22 +174,35 @@ def generate_draft(
         rate_lines,
         category=category,
         keyword=keyword,
+        research=research,
+        cluster=cluster,
+        links=links,
+        refs=refs,
     )
-    messages = [
-        {"role": "user", "content": f"{system}\n\n{user}"},
-    ]
+    messages = [{"role": "user", "content": f"{system}\n\n{user}"}]
 
     last_err: Exception | None = None
     for attempt in range(2):
+        # First pass demands the full 6 FAQs; the retry pass soft-degrades.
+        min_faqs = 6 if attempt == 0 else prompts.MIN_FAQS
         text = openclaw.chat(cfg, messages)
         try:
-            return _to_draft(extract_json(text))
+            return _to_draft(
+                extract_json(text),
+                fallback_cluster=fallback_cluster,
+                allowed_urls=allowed,
+                min_faqs=min_faqs,
+            )
+        except FaqsShortfall as err:
+            last_err = err
+            messages.append({"role": "assistant", "content": text})
+            messages.append({"role": "user", "content": prompts.FAQS_RETRY_NUDGE})
         except ValueError as err:
             last_err = err
             messages.append({"role": "assistant", "content": text})
             messages.append({"role": "user", "content": prompts.JSON_RETRY_NUDGE})
 
     raise ValueError(
-        f"Agent did not return valid draft JSON for {ctx.country.name} "
+        f"Agent did not return a valid draft for {ctx.country.name} "
         f"after 2 attempts: {last_err}"
     )

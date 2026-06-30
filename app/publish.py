@@ -47,6 +47,29 @@ def _read_time(content: str) -> int:
     return max(1, round(words / _WORDS_PER_MINUTE))
 
 
+def _compose_body(draft: Draft) -> str:
+    """Prepend the TL;DR as a leading blockquote so it renders with no client change.
+
+    `tldr` has no DB column; folding it into `content` as a `> **Quick answer:**`
+    block keeps the cross-repo surface to exactly one new column (`faqs`). If the
+    body already opens with the TL;DR (some models echo it), don't double it.
+
+    If the target keyword (``draft.title``) is absent from the tldr it is
+    prepended to the first sentence so the quick answer always leads with the
+    keyword.
+    """
+    body = draft.content.strip()
+    if not draft.tldr or "**Quick answer:**" in body[:200]:
+        return body
+
+    tldr = draft.tldr.strip()
+    kw = draft.title.strip()
+    if kw and kw.lower() not in tldr.lower():
+        tldr = f"{kw} — {tldr[0].lower() + tldr[1:]}"
+
+    return f"> **Quick answer:** {tldr}\n\n{body}"
+
+
 def _resolve_category(draft_category: str, categories: list[Category]) -> Category | None:
     """Match the model's category string to a real category (case-insensitive).
 
@@ -70,24 +93,30 @@ def build_row(
     ``is_published = True`` / ``published_at = now``.  Otherwise it lands as a
     draft (``is_published = False`` / ``published_at = None``).
 
+    The TL;DR is folded into the body (`_compose_body`). The structured `faqs`
+    column is always written from the draft's faqs tuple.
+
     Omits `id` and `updated_at` so Postgres fills its defaults.  Pure (no
     I/O) for easy review.
     """
     from datetime import datetime, timezone
-    return {
+    body = _compose_body(draft)
+    row = {
         "title": draft.title,
         "slug": slugify(draft.title),
-        "content": draft.content,
+        "content": body,
         "meta_description": draft.meta_description or None,
         "cover_image_url": cover_url,
         "author": author,
-        "read_time_mins": _read_time(draft.content),
+        "read_time_mins": _read_time(body),
         "is_featured": False,
         "is_published": publish,
         "published_at": datetime.now(timezone.utc).isoformat() if publish else None,
         "country_id": country.id,
         "category_id": category.id if category else None,
+        "faqs": [dict(f) for f in draft.faqs] or None,
     }
+    return row
 
 
 def _revalidate(site_url: str, token: str, tag: str) -> None:
@@ -147,7 +176,9 @@ def publish_draft(
     if db_mod.slug_exists(db, slug):
         return PublishResult(slug, "skipped-duplicate", "slug already in blog_posts")
 
-    row = build_row(draft, country, category, cover_url, author, publish=publish)
+    row = build_row(
+        draft, country, category, cover_url, author, publish=publish
+    )
 
     if dry_run:
         return PublishResult(slug, "created", "dry-run (not inserted)")

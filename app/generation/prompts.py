@@ -6,22 +6,41 @@ allowed country list and topic scope, and the user prompt injects the target
 country's real `tax_rates` figures so the model quotes authoritative numbers
 instead of inventing them.
 
-Designed for capable models (DeepSeek V4 Flash+) that handle structured JSON
-output reliably. The JSON contract is enforced in `writer` via extraction and
-validation.
+This is the *write* phase (Phase B). SERP research happens earlier in
+`research.py` and is injected here as a small, already-validated structure, so
+the write call itself does not need the `web_search` tool. Brand voice comes
+from the distilled `references` accessors — never whole files — to stay within a
+weak model's token budget.
+
+The JSON contract is enforced in `writer` via extraction and validation.
 """
 
 from __future__ import annotations
 
-# Keys the agent must return. Shared with `writer` so the contract has one home.
-REQUIRED_KEYS = ("title", "meta_description", "content", "category", "image_query")
+from ..models import LinkContext, ResearchResult
+from .references import Refs
+
+# Keys the agent must return. The first five are the original flat contract;
+# `tldr` and `faqs` are the new hard-required fields. `keyword_cluster` is soft
+# (validated separately in `writer`, with a fallback) so it isn't listed here.
+REQUIRED_KEYS = ("title", "meta_description", "content", "category", "image_query", "tldr", "faqs")
+
+# Minimum FAQs to accept after the soft-degrade retry (brief target is 6–8).
+MIN_FAQS = 3
 
 
-def system_prompt(allowed_countries: list[str], categories: list[str], *, keyword: str) -> str:
-    """Build the system prompt that fixes the niche and output contract.
+def system_prompt(
+    allowed_countries: list[str],
+    categories: list[str],
+    *,
+    keyword: str,
+    refs: Refs,
+) -> str:
+    """Build the system prompt: niche + brand voice rules + output contract.
 
     `allowed_countries` / `categories` come straight from Supabase, so the niche
-    tracks the live data. *keyword* is the article's title and SEO focus.
+    tracks the live data. Voice rules come from the distilled `refs` accessors.
+    *keyword* is the article's title and SEO focus.
     """
     country_list = ", ".join(allowed_countries)
     category_list = ", ".join(categories)
@@ -29,6 +48,13 @@ def system_prompt(allowed_countries: list[str], categories: list[str], *, keywor
         f'  "title": "{keyword} — becomes the page title and h1 heading. '
         f'50-70 chars, search-friendly."'
     )
+
+    banned = ", ".join(refs.banned_words()) or "(none)"
+    voice = refs.voice_rules()
+    tells = refs.ai_tells()
+    humour = refs.humour_rules()
+    facts = refs.brand_facts()
+
     return f"""You are the content writer for DutyPricing, a cross-border customs \
 duty calculator for African countries.
 
@@ -46,8 +72,13 @@ GROUNDING:
 - You will be given the REAL tax rates for the target country from DutyPricing's \
 database. Quote those exact percentages. Never invent or "remember" different \
 rates.
-- Search the web for current context and recent rate changes — but the \
-percentages you state must match the database figures you are given.
+- Brand facts: {facts}
+
+BRAND VOICE — write like this:
+- {voice}
+- Humour: {humour}
+NEVER use these words/phrases: {banned}. No exclamation marks. No emoji.
+AVOID these AI-writing tells: {tells}
 
 KEYWORD CONSISTENCY — same keyword must appear in all three:
 - The `title` field IS your keyword. It becomes both the page <title> tag and the <h1> heading.
@@ -61,31 +92,63 @@ OUTPUT — respond with a JSON object in a ```json fenced block:
   "category": "exactly one of the allowed categories",
   "image_query": "Short Unsplash search (2-4 words) of a real visual scene related to \
 imports, customs, taxes, or trade. Tie it to the keyword's product context. \
-Good: 'customs inspection cargo', 'port container terminal', 'import tax documents', \
-'customs declaration desk', 'cargo ship unloading', 'port customs clearance'. \
-Bad: broad terms like 'electronics', vague scenes like 'warehouse shelves', \
-or anything with a country name.",
-  "content": "The full article body in Markdown. 1000-1500 words. Use ## headings, \
-short paragraphs separated by blank lines, and a worked landed-cost example \
-using the given rates. KEYWORD CONSISTENCY: the first sentence or first paragraph \
-MUST contain the exact title string (or natural case-insensitive variant)."
+Good: 'customs inspection cargo', 'port container terminal', 'import tax documents'. \
+Bad: broad terms like 'electronics', or anything with a country name.",
+  "tldr": "A 2-4 sentence direct answer that reads well on its own. Must include the target keyword naturally in the first sentence.",
+  "keyword_cluster": [<the 4-6 related search phrases you are targeting, as strings>],
+  "faqs": [<6-8 objects, each {{"question": "...", "answer": "2-4 sentence answer"}}>],
+  "content": "The full article body in Markdown. Use ## headings, short paragraphs \
+separated by blank lines, and a worked landed-cost example using the given rates. \
+KEYWORD CONSISTENCY: the first sentence or first paragraph MUST contain the exact title string."
 }}
 Do not add commentary before or after the JSON block."""
 
 
-def user_prompt(country: str, currency: str, de_minimis_usd: float, rate_lines: list[str], *, category: str, keyword: str) -> str:
-    """Build the per-article instruction with the target country's real rates.
+def user_prompt(
+    country: str,
+    currency: str,
+    de_minimis_usd: float,
+    rate_lines: list[str],
+    *,
+    category: str,
+    keyword: str,
+    research: ResearchResult,
+    cluster: list[str],
+    links: LinkContext,
+    refs: Refs,
+) -> str:
+    """Build the per-article instruction with rates, research, links, and voice.
 
-    *rate_lines* should already be filtered to only the target *category* so
-    the model sees exactly one rate line. *keyword* is the article's title
-    and SEO focus.
+    *rate_lines* should already be filtered to only the target *category* so the
+    model sees exactly one rate line. *research* carries the SERP structure to
+    mirror; *links* carries the exact URLs the model may use; *refs* supplies one
+    topical story + opinion.
     """
     rates_block = "\n".join(rate_lines) if rate_lines else "(no category rates on file)"
     de_minimis = (
         f"${de_minimis_usd:.0f} USD" if de_minimis_usd > 0 else "no de-minimis relief"
     )
-    topic = keyword
-    return f"""Write one article about: {topic}
+
+    h2_block = "\n".join(f"- {t}" for t in research.h2_topics) or "- (decide a sensible structure)"
+    paa_block = "\n".join(f"- {q}" for q in research.paa_questions) or "- (write natural FAQs)"
+    cluster_block = ", ".join(cluster) if cluster else keyword
+
+    internal_block = "\n".join(
+        f'- [{l.suggested_anchor}]({l.url})' for l in links.internal
+    ) or "- (none available)"
+    external_block = "\n".join(
+        f'- [{l.suggested_anchor}]({l.url})' for l in links.external
+    ) or "- (none available)"
+
+    story = refs.pick_story(keyword, category, country)
+    opinion = refs.pick_opinion(keyword, category, country)
+    flavour = ""
+    if story:
+        flavour += f"\nOptionally weave in ONE of these (adapt, don't recite): {story}"
+    if opinion:
+        flavour += f"\nState ONE strong, backed opinion such as: {opinion}"
+
+    return f"""Write one article about: {keyword}
 
 Target country: {country}
 Product category: {category}
@@ -95,21 +158,41 @@ De-minimis threshold: {de_minimis}
 REAL tax rates from the DutyPricing database (quote these exactly):
 {rates_block}
 
+SERP RESEARCH — match the winning shape:
+- Format: {research.format}
+- Target length: about {research.word_count_target} words (stay within ~20%).
+- Cover these H2 sections (use ## headings, adapt the wording):
+{h2_block}
+- Turn these real questions into the FAQ section (6-8 Q&A):
+{paa_block}
+
+KEYWORD CLUSTER to target naturally: {cluster_block}
+
+LINKS — use these EXACT urls with descriptive anchor text. Do NOT invent other links.
+Include 3-5 of these internal links in the body:
+{internal_block}
+Include 2-3 of these external authoritative links:
+{external_block}
+{flavour}
+
 Steps:
-1. Search the web for current context and recent changes about \
-importing {category} into {country}.
-2. Write the article about {topic}.
-3. Include a worked example computing the landed cost on a sample order using \
+1. Write the article about {keyword}, matching the research shape above.
+2. Include a worked example computing the landed cost on a sample order using \
 the exact rates above.
-4. Ensure keyword consistency: the `title` value must appear verbatim (case-insensitive) \
-in the first sentence or first paragraph of `content`.
+3. Place the internal and external links naturally in the body using the urls given.
+4. Ensure the `title` value appears verbatim (case-insensitive) in the first paragraph.
 
 Return ONLY the JSON block described in your instructions."""
 
 
 # Appended on a retry when the first response isn't parseable JSON.
-# Kept simple — capable models rarely need this nudge.
 JSON_RETRY_NUDGE = (
     "Your previous reply was not valid JSON. Respond again with ONLY the "
     "```json block described in the instructions."
+)
+
+# Appended on a retry when the draft parsed but had too few FAQs.
+FAQS_RETRY_NUDGE = (
+    "Your previous reply had too few FAQs. Respond again with the same JSON but "
+    "include 6-8 entries in the `faqs` array, each a non-empty question and answer."
 )

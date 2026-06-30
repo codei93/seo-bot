@@ -4,10 +4,13 @@ A Python bot that writes import-tax blog drafts for DutyBridge.
 
 Each run reads the **live niche** from Supabase — the active `countries` and
 their real `tax_rates` (import duty / VAT / excise / levy) — then, per keyword,
-runs an **OpenClaw agent** (DeepSeek V4 Flash via opencode, with the `web_search`
-tool) to research and write an article grounded in those exact figures. It pulls
-a cover image from **Unsplash** and inserts the result into `blog_posts` as a
-**draft** (`is_published = false`) for human review before it goes live.
+runs a structured multi-stage pipeline: it builds a keyword cluster, gathers
+internal/external links, researches the SERP with an **OpenClaw agent** (DeepSeek
+V4 Flash via opencode, `web_search` tool), and writes a voice-matched article
+grounded in those exact figures — with a TL;DR, a keyword cluster, and a 6–8
+entry FAQ. It pulls a cover image from **Unsplash** and inserts the result into
+`blog_posts` as a **draft** (`is_published = false`) for human review before it
+goes live.
 
 Two modes:
 
@@ -16,7 +19,9 @@ Two modes:
 - **DB mode** — no arguments; pulls the next unused keyword from the
   `seo_keywords` table.
 
-> The full design spec lives in [`../_docs/seo-bot-plan.md`](../_docs/seo-bot-plan.md).
+> The full design spec lives in [`_docs/seo-bot-plan.md`](_docs/seo-bot-plan.md);
+> the richer-pipeline upgrade is in
+> [`_docs/brief-pipeline-upgrade-plan.md`](_docs/brief-pipeline-upgrade-plan.md).
 
 ---
 
@@ -25,26 +30,44 @@ Two modes:
 ```
 read countries + categories + tax_rates (service-role, bypasses RLS)
 
-CLI mode (--keyword + --country):
-  for each keyword/country pair:
-    build_context     → that country's real rates + allowed categories
-    pick_category     → explicit --category or random for that country
-    generate_draft    → OpenClaw agent writes article about keyword
-    fetch_cover       → Unsplash image for the draft's image_query
-    publish_draft     → resolve FKs, dedupe by slug, INSERT is_published=false
-    upsert keyword to seo_keywords, mark is_used=true
-
-DB mode (no args):
-    pull next unused keyword + country from seo_keywords
-    if none → error and exit
-    generate draft (same flow as above)
-    mark keyword is_used=true
+per keyword/country target (7-stage pipeline, printed live):
+  [1] cluster       build_cluster   → 4-6 same-intent phrases (pure Python)
+  [2] links         build_links     → 3-5 internal (from DB) + 2-3 external
+                                       (allow-list) — exact URLs, no hallucination
+  [3] research      research_serp   → web_search agent → {format, word_count,
+                                       h2_topics, paa_questions} (deterministic
+                                       fallback if search fails)
+  [4] write draft   generate_draft  → agent writes the article: title, meta,
+                                       content, tldr, keyword_cluster, faqs[6-8],
+                                       grounded in the real rates + brand voice
+  [5] cover image   fetch_cover     → Unsplash hero for the draft's image_query
+  [6] publish       publish_draft   → resolve FKs, dedupe by slug, fold TL;DR
+                                       into body, INSERT is_published=false
+  [7] mark used     upsert + mark is_used=true in seo_keywords
 ```
 
 The niche ("only Supabase countries × import-tax topics") is enforced in the
 **prompt** (allowed country list + topic scope are injected) and **post-filtered**
 on insert (a draft whose category isn't a real `categories` row is rejected).
-The percentages come from the DB, not the model — search only adds freshness.
+The percentages come from the DB, not the model — research only adds freshness.
+
+**Two agent calls, not one:** research (with `web_search`) and writing are split
+so each has a small, reliable JSON contract — important for the weaker local
+model. Non-critical fields soft-degrade rather than failing the run (a short
+keyword cluster falls back to the Python one, a missing TL;DR is derived from the
+body, FAQs accept ≥3 on the retry pass), and every fallback is surfaced in the
+progress trace.
+
+**Brand voice** comes from `references/*.md` (voice, banned words, the "AI tells"
+checklist, brand facts, a story/opinion bank, and the external-link allow-list).
+The loader injects *distilled* rules into the prompt — never whole files — to
+respect the model's token budget. Edit those files to tune the voice; no code
+change needed.
+
+**Links** are deterministic: internal URLs are built from the resolved country
+and a query of existing `blog_posts` (so they're guaranteed real), external URLs
+come only from `references/sources.md`. Anything the model links to that isn't on
+the supplied set is stripped before insert.
 
 ---
 
@@ -122,6 +145,25 @@ Fill `.env`:
 | `OPENCLAW_GATEWAY_URL` | host:port from `openclaw gateway` (e.g. `http://127.0.0.1:18789`) |
 | `OPENCLAW_GATEWAY_TOKEN` | the `gateway.auth.token` you set in step 3 |
 | `UNSPLASH_ACCESS_KEY` | https://unsplash.com/developers → your app → Access Key |
+| `FAQS_COLUMN_ENABLED` | `false` until the client repo ships the `faqs` column (see below) |
+
+---
+
+## Structured FAQs (`faqs` column)
+
+The bot generates a 6–8 entry FAQ per post. To persist it, the client repo must
+add a `faqs jsonb` column to `blog_posts`:
+
+```sql
+alter table blog_posts add column faqs jsonb not null default '[]'::jsonb;
+```
+
+Until that migration ships, keep `FAQS_COLUMN_ENABLED=false` — the flag gates
+whether the insert writes the column, so leaving it off avoids failing every
+insert against a column that doesn't exist yet. The TL;DR needs no column: it is
+folded into `content` as a leading `> **TL;DR**` blockquote. After the migration,
+set `FAQS_COLUMN_ENABLED=true` and have the client render the FAQ block +
+`FAQPage` JSON-LD.
 
 ---
 
@@ -173,9 +215,20 @@ the public site until someone flips `is_published = true` (and sets
 
 ## Tests
 
-Offline unit tests (no network / DB) cover slug generation, read-time,
-category resolution, and JSON-draft parsing:
+Offline unit tests (no network / DB) cover slug generation, read-time, category
+resolution, JSON-draft parsing (incl. FAQs / TL;DR / cluster coercion + link
+stripping), SERP-research parsing and fallback, the reference loader, the keyword
+cluster, link building/validation, and the row builder:
 
 ```bash
 pytest
 ```
+
+For an end-to-end check without writing to the DB:
+
+```bash
+python3 main.py --dry-run --keyword "Kenya electronics import duty 2026" --country KE
+```
+
+The dry-run prints the full 7-stage trace plus the draft's title, TL;DR, cluster,
+FAQ questions, and link counts.
