@@ -85,6 +85,19 @@ KEYWORD CONSISTENCY — same keyword must appear in all three:
 - The first sentence or first paragraph of `content` MUST contain the exact title string \
 (natural case-insensitive variant is fine).
 
+SECONDARY KEYWORD USAGE:
+- The keyword cluster provided below is REQUIRED: every phrase must appear in \
+the finished article — either in the body or in a FAQ.
+- Prefer the body: weave each phrase in naturally (once each, in context) where \
+it genuinely fits the surrounding sentence.
+- For any phrase that would read awkwardly in prose, do NOT force it into the \
+body. Instead add a FAQ whose question is built around that exact phrase, with a \
+helpful 2-4 sentence answer. A search-style question can carry the phrase verbatim \
+while reading naturally.
+- Never keyword-stuff: use each phrase about once, never repeat a phrase just to \
+hit a target, and never chain phrases together unnaturally. Readability comes first; \
+the FAQ is the escape hatch for phrases that don't fit the prose.
+
 OUTPUT — respond with a JSON object in a ```json fenced block:
 {{
 {title_instruction},
@@ -116,13 +129,15 @@ def user_prompt(
     cluster: list[str],
     links: LinkContext,
     refs: Refs,
+    required_cluster: bool = False,
 ) -> str:
     """Build the per-article instruction with rates, research, links, and voice.
 
     *rate_lines* should already be filtered to only the target *category* so the
     model sees exactly one rate line. *research* carries the SERP structure to
     mirror; *links* carries the exact URLs the model may use; *refs* supplies one
-    topical story + opinion.
+    topical story + opinion. When *required_cluster* is set the cluster phrases
+    were explicitly provided by the caller and must ALL appear (body or FAQ).
     """
     rates_block = "\n".join(rate_lines) if rate_lines else "(no category rates on file)"
     de_minimis = (
@@ -132,6 +147,12 @@ def user_prompt(
     h2_block = "\n".join(f"- {t}" for t in research.h2_topics) or "- (decide a sensible structure)"
     paa_block = "\n".join(f"- {q}" for q in research.paa_questions) or "- (write natural FAQs)"
     cluster_block = ", ".join(cluster) if cluster else keyword
+    cluster_instruction = (
+        "KEYWORD CLUSTER — REQUIRED, every phrase must appear (body where it fits "
+        "naturally, otherwise as a FAQ question). Use each about once; do not stuff:"
+        if required_cluster
+        else "KEYWORD CLUSTER — weave these in naturally (1-2 times each, where they fit):"
+    )
 
     internal_block = "\n".join(
         f'- [{l.suggested_anchor}]({l.url})' for l in links.internal
@@ -166,7 +187,8 @@ SERP RESEARCH — match the winning shape:
 - Turn these real questions into the FAQ section (6-8 Q&A):
 {paa_block}
 
-KEYWORD CLUSTER to target naturally: {cluster_block}
+{cluster_instruction}
+{cluster_block}
 
 LINKS — use these EXACT urls with descriptive anchor text. Do NOT invent other links.
 Include 3-5 of these internal links in the body:
@@ -196,3 +218,15 @@ FAQS_RETRY_NUDGE = (
     "Your previous reply had too few FAQs. Respond again with the same JSON but "
     "include 6-8 entries in the `faqs` array, each a non-empty question and answer."
 )
+
+
+def keywords_retry_nudge(missing: list[str]) -> str:
+    """Build the retry nudge naming the exact required keywords still absent."""
+    phrases = "; ".join(missing)
+    return (
+        "Your draft is missing these REQUIRED secondary keywords: "
+        f"{phrases}. Respond again with the same JSON, but make sure each one "
+        "appears verbatim — weave it into the body where it reads naturally, or "
+        "add a FAQ whose question is built around that exact phrase. Do not "
+        "keyword-stuff or repeat phrases awkwardly; the FAQ is the fallback."
+    )

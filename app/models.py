@@ -123,3 +123,4 @@ class KeywordTarget:
     keyword: str
     country: Country
     category: str | None  # None means "pick randomly at generation time"
+    secondary_keywords: tuple[str, ...] = ()  # custom cluster; empty = use build_cluster

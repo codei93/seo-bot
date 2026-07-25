@@ -31,7 +31,7 @@ Two modes:
 read countries + categories + tax_rates (service-role, bypasses RLS)
 
 per keyword/country target (7-stage pipeline, printed live):
-  [1] cluster       build_cluster   → 4-6 same-intent phrases (pure Python)
+  [1] cluster       build_cluster or custom secondary   → 4-6 phrases
   [2] links         build_links     → 3-5 internal (from DB) + 2-3 external
                                        (allow-list) — exact URLs, no hallucination
   [3] research      research_serp   → web_search agent → {format, word_count,
@@ -185,6 +185,9 @@ Run this migration to create the `seo_keywords` table (needed for DB mode):
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE --category electronics
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE --keyword "Nigeria electronics duties 2026" --country NG
+
+# With custom secondary keywords (comma-separated)
+python3 main.py --publish --keyword "Electronics import duty in South Africa" --country ZA --category electronics --secondary-keywords "electronics VAT ZA,how much is duty on electronics in ZA,ZA customs electronics"
 
 # DB mode — pulls next unused keyword from seo_keywords
 python3 main.py                       # error if no unused keywords in DB

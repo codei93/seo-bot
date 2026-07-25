@@ -192,7 +192,7 @@ def get_unused_keyword(db: Client) -> KeywordTarget | None:
     """
     res = (
         db.table("seo_keywords")
-        .select("keyword, country_id, category_id")
+        .select("keyword, country_id, category_id, secondary_keywords")
         .eq("is_used", False)
         .order("created_at")
         .limit(1)
@@ -210,7 +210,8 @@ def get_unused_keyword(db: Client) -> KeywordTarget | None:
     if row.get("category_id"):
         category = _resolve_category_name_by_id(db, row["category_id"])
 
-    return KeywordTarget(keyword=row["keyword"], country=country, category=category)
+    secondary = tuple(row.get("secondary_keywords") or [])
+    return KeywordTarget(keyword=row["keyword"], country=country, category=category, secondary_keywords=secondary)
 
 
 def mark_keyword_is_used(db: Client, keyword: str) -> None:
@@ -223,11 +224,13 @@ def mark_keyword_is_used(db: Client, keyword: str) -> None:
     )
 
 
-def upsert_keyword(db: Client, keyword: str, country_id: str, category_id: str | None = None) -> None:
+def upsert_keyword(db: Client, keyword: str, country_id: str, category_id: str | None = None, secondary_keywords: tuple[str, ...] | None = None) -> None:
     """Insert a keyword row, or update country/category if it already exists."""
     payload = {"keyword": keyword, "country_id": country_id}
     if category_id:
         payload["category_id"] = category_id
+    if secondary_keywords:
+        payload["secondary_keywords"] = list(secondary_keywords)
     (
         db.table("seo_keywords")
         .upsert(payload, on_conflict="keyword")

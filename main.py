@@ -86,6 +86,13 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "Default: random pick each run.",
     )
     p.add_argument(
+        "--secondary-keywords",
+        default="",
+        metavar="TEXT",
+        help="Comma-separated secondary keywords to use instead of auto-generated cluster. "
+        'Example: "electronics VAT KE,import tax on electronics in Kenya"',
+    )
+    p.add_argument(
         "--dry-run",
         action="store_true",
         help="Generate and print drafts without writing to the database.",
@@ -111,7 +118,9 @@ def _build_cli_targets(
     """Build KeywordTarget list from CLI --keyword / --country pairs.
 
     ``--category`` is optional per position; missing entries get None.
+    ``--secondary-keywords`` is a single comma-separated string applied to all targets.
     """
+    secondary = tuple(s.strip() for s in args.secondary_keywords.split(",") if s.strip()) if args.secondary_keywords else ()
     targets: list[KeywordTarget] = []
     for i, kw in enumerate(args.keyword):
         country_name = args.country[i] if i < len(args.country) else args.country[-1]
@@ -120,7 +129,7 @@ def _build_cli_targets(
             print(f"  ! unknown/inactive country: {country_name!r} (keyword {kw!r} skipped)")
             continue
         cat = args.category[i] if i < len(args.category) else None
-        targets.append(KeywordTarget(keyword=kw, country=country, category=cat))
+        targets.append(KeywordTarget(keyword=kw, country=country, category=cat, secondary_keywords=secondary))
     return targets
 
 
@@ -176,9 +185,13 @@ def _generate_for_target(
     print(f"→ {target.country.name} ({category}) [{target.keyword}]")
     refs = default_refs()
 
-    # 1. Keyword cluster (pure Python).
-    cluster = research.build_cluster(target.keyword, target.country, category)
-    _stage(1, "cluster", detail=f"{len(cluster)} phrases")
+    # 1. Keyword cluster (custom secondary keywords or auto-generated).
+    if target.secondary_keywords:
+        cluster = list(target.secondary_keywords)
+        _stage(1, "cluster", detail=f"{len(cluster)} custom phrases")
+    else:
+        cluster = research.build_cluster(target.keyword, target.country, category)
+        _stage(1, "cluster", detail=f"{len(cluster)} phrases")
 
     # 2. Link context (DB internal + allow-listed external).
     link_ctx = links_mod.build_links(db, target.country, category, refs=refs)
@@ -201,6 +214,7 @@ def _generate_for_target(
             cfg, ctx, category_names,
             category=category, keyword=target.keyword,
             research=serp, cluster=cluster, links=link_ctx, refs=refs,
+            required_keywords=target.secondary_keywords,
         )
     except Exception as err:
         _stage(4, "write draft", mark="✗", detail=str(err))
@@ -210,7 +224,17 @@ def _generate_for_target(
     faq_note = f"{len(draft.faqs)} faqs"
     if len(draft.faqs) < 6:
         faq_note += " (degraded)"
-    _stage(4, "write draft", detail=f"{words:,} words, {faq_note}, {n_int} int / {n_ext} ext links")
+    kw_note = ""
+    if target.secondary_keywords:
+        still_missing = keywords.missing_keywords(
+            draft.content, draft.tldr, draft.faqs, target.secondary_keywords
+        )
+        kw_note = (
+            f", all {len(target.secondary_keywords)} keywords covered"
+            if not still_missing
+            else f", {len(still_missing)} keyword(s) MISSING: {', '.join(still_missing)}"
+        )
+    _stage(4, "write draft", detail=f"{words:,} words, {faq_note}, {n_int} int / {n_ext} ext links{kw_note}")
 
     # 5. Cover image (Unsplash, hero-only).
     cover = unsplash.fetch_cover(
@@ -236,11 +260,17 @@ def _generate_for_target(
     pub_detail = f"{result.status}: {result.slug}"
     if result.detail:
         pub_detail += f" — {result.detail}"
+    # Report keyword usage: the primary keyword plus the secondary cluster
+    # (custom or auto-generated), counting how many actually appear in the body.
+    secondary = [c for c in cluster if keywords.normalize(c) != keywords.normalize(target.keyword)]
+    p_present, p_total = keywords.count_present(draft.content, draft.tldr, draft.faqs, [target.keyword])
+    s_present, s_total = keywords.count_present(draft.content, draft.tldr, draft.faqs, secondary)
+    pub_detail += f" | keywords: {p_present}/{p_total} primary, {s_present}/{s_total} secondary"
     _stage(6, "publish", mark=pub_mark, detail=pub_detail)
 
-    # 7. Mark keyword used.
+    # 7. Mark keyword used (store secondary keywords too).
     if target.keyword and result.status == "created":
-        db_mod.upsert_keyword(db, target.keyword, target.country.id, category_id=category_id)
+        db_mod.upsert_keyword(db, target.keyword, target.country.id, category_id=category_id, secondary_keywords=target.secondary_keywords)
         if not dry_run:
             db_mod.mark_keyword_is_used(db, target.keyword)
             _stage(7, "mark used", detail="keyword marked used")
