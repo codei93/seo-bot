@@ -1,9 +1,13 @@
 """Service-role Supabase client factory + data access.
 
-Reads the live niche (countries, categories, tax_rates) that grounds every
-article, resolves the UUID foreign keys `blog_posts` needs, checks slug
+Reads the live niche (countries, categories, providers, tax_rates) that grounds
+every article, resolves the UUID foreign keys `blog_posts` needs, checks slug
 uniqueness, and inserts draft posts. All reads/writes go through the
 service-role client so RLS never hides a row from the bot.
+
+`blog_posts.country_id` / `category_id` / `provider_id` are all nullable, so
+every resolver here returns `None` rather than raising on a missing axis — a
+provider-only post legitimately has no country.
 
 Domain shapes match `client/supabase/migrations/20260504083419_initial_schema.sql`.
 """
@@ -16,7 +20,7 @@ import httpx
 from supabase import Client, ClientOptions, create_client
 
 from config import Config
-from .models import Category, Country, KeywordTarget, TaxRate
+from .models import Category, Country, KeywordTarget, Provider, TaxRate
 
 if TYPE_CHECKING:
     pass
@@ -88,6 +92,24 @@ def get_categories(db: Client) -> list[Category]:
         .execute()
     )
     return [Category(id=r["id"], name=r["name"], slug=r["slug"]) for r in res.data]
+
+
+def get_providers(db: Client) -> list[Provider]:
+    """Return active providers — the marketplace axis of the niche.
+
+    Same `is_active` filter as countries and categories: an inactive provider
+    isn't linked anywhere on the site, so writing about it would be off-niche.
+    """
+    res = (
+        db.table("providers")
+        .select("id, name, base_url, is_active")
+        .eq("is_active", True)
+        .order("name")
+        .execute()
+    )
+    return [
+        Provider(id=r["id"], name=r["name"], base_url=r["base_url"]) for r in res.data
+    ]
 
 
 def get_tax_rates(db: Client) -> list[TaxRate]:
@@ -185,14 +207,36 @@ def _resolve_category_name_by_id(db: Client, category_id: str) -> str | None:
     return res.data[0]["name"] if res.data else None
 
 
-def get_unused_keyword(db: Client) -> KeywordTarget | None:
-    """Fetch the oldest unused keyword with its resolved country.
+def _resolve_provider_by_id(db: Client, provider_id: str) -> Provider | None:
+    """Fetch a single provider by UUID, return None if not found/not active."""
+    res = (
+        db.table("providers")
+        .select("id, name, base_url")
+        .eq("id", provider_id)
+        .eq("is_active", True)
+        .limit(1)
+        .execute()
+    )
+    if not res.data:
+        return None
+    r = res.data[0]
+    return Provider(id=r["id"], name=r["name"], base_url=r["base_url"])
 
-    Returns None when every keyword has been used.
+
+def get_unused_keyword(db: Client) -> KeywordTarget | None:
+    """Fetch the oldest unused keyword with its FKs resolved.
+
+    All three axes are nullable in `seo_keywords`, so each is resolved only when
+    present: a provider-only row yields a target with `country` None, which the
+    pipeline writes against the landed-cost formula instead of specific rates.
+
+    Returns None when every keyword has been used, and skips (returns None for)
+    a row whose axes all failed to resolve — an inactive provider or country
+    leaves nothing to write about.
     """
     res = (
         db.table("seo_keywords")
-        .select("keyword, country_id, category_id, secondary_keywords")
+        .select("keyword, country_id, category_id, provider_id, secondary_keywords")
         .eq("is_used", False)
         .order("created_at")
         .limit(1)
@@ -202,16 +246,23 @@ def get_unused_keyword(db: Client) -> KeywordTarget | None:
         return None
 
     row = res.data[0]
-    country = _resolve_country_by_id(db, row["country_id"])
-    if country is None:
-        return None
 
-    category = None
-    if row.get("category_id"):
-        category = _resolve_category_name_by_id(db, row["category_id"])
+    # Each FK is optional; a row may name any one, two, or all three axes.
+    country = _resolve_country_by_id(db, row["country_id"]) if row.get("country_id") else None
+    provider = _resolve_provider_by_id(db, row["provider_id"]) if row.get("provider_id") else None
+    category = _resolve_category_name_by_id(db, row["category_id"]) if row.get("category_id") else None
 
     secondary = tuple(row.get("secondary_keywords") or [])
-    return KeywordTarget(keyword=row["keyword"], country=country, category=category, secondary_keywords=secondary)
+    target = KeywordTarget(
+        keyword=row["keyword"],
+        country=country,
+        category=category,
+        secondary_keywords=secondary,
+        provider=provider,
+    )
+    # A row whose every FK is null or resolved to an inactive row has no
+    # subject — treat it as unusable rather than writing an unscoped article.
+    return target if target.is_valid else None
 
 
 def mark_keyword_is_used(db: Client, keyword: str) -> None:
@@ -224,11 +275,27 @@ def mark_keyword_is_used(db: Client, keyword: str) -> None:
     )
 
 
-def upsert_keyword(db: Client, keyword: str, country_id: str, category_id: str | None = None, secondary_keywords: tuple[str, ...] | None = None) -> None:
-    """Insert a keyword row, or update country/category if it already exists."""
-    payload = {"keyword": keyword, "country_id": country_id}
+def upsert_keyword(
+    db: Client,
+    keyword: str,
+    country_id: str | None = None,
+    category_id: str | None = None,
+    secondary_keywords: tuple[str, ...] | None = None,
+    provider_id: str | None = None,
+) -> None:
+    """Insert a keyword row, or update its axes if it already exists.
+
+    Every axis is optional, matching the nullable FKs — a provider-only keyword
+    passes `provider_id` alone. Only non-null axes are written so an upsert over
+    an existing row never clobbers a set axis with a null.
+    """
+    payload: dict = {"keyword": keyword}
+    if country_id:
+        payload["country_id"] = country_id
     if category_id:
         payload["category_id"] = category_id
+    if provider_id:
+        payload["provider_id"] = provider_id
     if secondary_keywords:
         payload["secondary_keywords"] = list(secondary_keywords)
     (

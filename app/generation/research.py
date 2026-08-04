@@ -20,28 +20,90 @@ import re
 
 from config import Config
 from ..clients import openclaw
-from ..models import Country, ResearchResult
+from ..models import Country, Provider, ResearchResult
 
 # ── Cluster (pure Python) ────────────────────────────────────────────────────
 
 
-def build_cluster(keyword: str, country: Country, category: str) -> list[str]:
+def build_cluster(
+    keyword: str,
+    country: Country | None,
+    category: str | None,
+    provider: Provider | None = None,
+) -> list[str]:
     """Build a 4–6 phrase same-intent keyword cluster.
 
-    Seeds templated variants from the country/category, dedupes against the
+    Seeds templated variants from whichever axes are set, dedupes against the
     primary, and always returns the primary first. Deterministic and offline.
+
+    The templates are chosen per shape so no phrase contains a dangling axis:
+    country+category gives the classic geo cluster; a provider-only target gives
+    marketplace-intent phrases ("AliExpress import duty", "does AliExpress charge
+    customs"); mixed targets combine both.
     """
-    c = country.name
-    cat = category
-    candidates = [
-        keyword,
-        f"{cat} import duty {c}",
-        f"{cat} VAT {c}",
-        f"how much is duty on {cat} in {c}",
-        f"{c} customs {cat}",
-        f"{cat} de minimis {c}",
-        f"import tax on {cat} in {c}",
-    ]
+    c = country.name if country else ""
+    cat = category or ""
+    prov = provider.name if provider else ""
+
+    candidates = [keyword]
+    if prov and c and cat:
+        candidates += [
+            f"{prov} {cat} import duty {c}",
+            f"{prov} customs fees {c}",
+            f"buying {cat} from {prov} in {c}",
+            f"{prov} {cat} VAT {c}",
+            f"does {prov} charge import tax in {c}",
+        ]
+    elif prov and c:
+        candidates += [
+            f"{prov} import duty {c}",
+            f"{prov} customs fees {c}",
+            f"does {prov} charge import tax in {c}",
+            f"{prov} shipping to {c} taxes",
+            f"{prov} de minimis {c}",
+        ]
+    elif prov and cat:
+        candidates += [
+            f"{prov} {cat} import duty",
+            f"{prov} {cat} customs fees",
+            f"does {prov} charge import tax on {cat}",
+            f"buying {cat} from {prov}",
+            f"{prov} {cat} VAT",
+        ]
+    elif prov:
+        candidates += [
+            f"{prov} import duty",
+            f"{prov} customs fees",
+            f"does {prov} charge import tax",
+            f"{prov} shipping taxes",
+            f"{prov} landed cost",
+        ]
+    elif c and cat:
+        candidates += [
+            f"{cat} import duty {c}",
+            f"{cat} VAT {c}",
+            f"how much is duty on {cat} in {c}",
+            f"{c} customs {cat}",
+            f"{cat} de minimis {c}",
+            f"import tax on {cat} in {c}",
+        ]
+    elif c:
+        candidates += [
+            f"import duty {c}",
+            f"{c} customs charges",
+            f"how much is import tax in {c}",
+            f"{c} de minimis threshold",
+            f"{c} landed cost calculator",
+        ]
+    elif cat:
+        candidates += [
+            f"{cat} import duty",
+            f"{cat} VAT",
+            f"how much is duty on {cat}",
+            f"importing {cat} customs",
+            f"{cat} landed cost",
+        ]
+
     seen: set[str] = set()
     cluster: list[str] = []
     for phrase in candidates:
@@ -63,12 +125,25 @@ _WC_MIN, _WC_MAX, _WC_DEFAULT = 900, 1800, 1200
 _FENCED_JSON = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
 
 
-def _research_prompt(keyword: str, country: str, category: str) -> str:
+def _subject_line(country: str, category: str, provider: str) -> str:
+    """One sentence describing the article's subject from the axes that are set.
+
+    Built by composition rather than a format string with holes so a missing
+    axis never leaves the model reading "importing  into " — a prompt artefact
+    that reliably degrades a weak model's output.
+    """
+    goods = f"{category} " if category else "goods "
+    where = f"into {country} " if country else ""
+    via = f"bought from {provider} " if provider else ""
+    return f"This is about importing {goods}{via}{where}(customs duty, VAT, taxes)."
+
+
+def _research_prompt(keyword: str, country: str, category: str, provider: str = "") -> str:
     """The tight research instruction — search, then return a small JSON."""
     return f"""You are doing SEO research for one blog article.
 
 Topic: {keyword}
-This is about importing {category} into {country} (customs duty, VAT, taxes).
+{_subject_line(country, category, provider)}
 
 1. Search the web for the top-ranking pages on this topic.
 2. Look at how they are structured and what questions people ask.
@@ -83,28 +158,45 @@ Return ONLY a JSON object in a ```json fenced block with exactly these keys:
 Do not add any commentary before or after the JSON block."""
 
 
-def _fallback(keyword: str, country: str, category: str) -> ResearchResult:
+def _fallback(keyword: str, country: str, category: str, provider: str = "") -> ResearchResult:
     """Deterministic research result when the agent/search fails.
 
     Templated H2s and an empty PAA list — enough for the writer to produce a
     structured article grounded in the DB rates even with no search.
+
+    The H2s are assembled from the axes that are set: a provider-only post gets
+    marketplace-shaped sections ("How <provider> calculates fees") instead of the
+    country-specific ones, so a fallback never emits a heading with a blank in it.
     """
+    goods = category or "imports"
+    h2: list[str] = []
+
+    if provider:
+        h2.append(f"Does {provider} charge import duty?")
+        h2.append(f"How {provider} handles taxes and fees at checkout")
+    if country:
+        h2.append(f"How much is import duty on {goods} in {country}?")
+    elif not provider:
+        h2.append(f"How much is import duty on {goods}?")
+
+    h2.append(f"What taxes apply to {goods}")
+    h2.append("How the landed cost is calculated")
+    h2.append(
+        f"De-minimis and thresholds in {country}" if country
+        else "De-minimis thresholds and when they apply"
+    )
+    h2.append("A worked landed-cost example")
+    h2.append("How to reduce surprises at customs")
+
     return ResearchResult(
         format="guide",
         word_count_target=_WC_DEFAULT,
-        h2_topics=(
-            f"How much is import duty on {category} in {country}?",
-            f"What taxes apply to {category} imports",
-            "How the landed cost is calculated",
-            f"De-minimis and thresholds in {country}",
-            "A worked landed-cost example",
-            "How to reduce surprises at customs",
-        ),
+        h2_topics=tuple(h2[:8]),
         paa_questions=(),
     )
 
 
-def _coerce(obj: dict, keyword: str, country: str, category: str) -> ResearchResult:
+def _coerce(obj: dict, keyword: str, country: str, category: str, provider: str = "") -> ResearchResult:
     """Validate/clamp a parsed research object into a ResearchResult."""
     fmt = str(obj.get("format", "")).strip().lower()
     if fmt not in _FORMATS:
@@ -126,7 +218,7 @@ def _coerce(obj: dict, keyword: str, country: str, category: str) -> ResearchRes
 
     # If the model returned no usable H2s, fall back to templated ones.
     if len(h2) < 3:
-        h2 = _fallback(keyword, country, category).h2_topics
+        h2 = _fallback(keyword, country, category, provider).h2_topics
 
     return ResearchResult(
         format=fmt,
@@ -155,21 +247,34 @@ def _extract_json(text: str) -> dict | None:
     return None
 
 
-def research_serp(cfg: Config, keyword: str, country: Country, category: str) -> tuple[ResearchResult, bool]:
+def research_serp(
+    cfg: Config,
+    keyword: str,
+    country: Country | None,
+    category: str | None,
+    provider: Provider | None = None,
+) -> tuple[ResearchResult, bool]:
     """Research the SERP for one article via the web_search agent.
+
+    Every axis is optional — a provider-only post researches "does AliExpress
+    charge import duty" with no country in the query at all.
 
     Returns ``(result, used_fallback)`` — `used_fallback` is True when the agent
     errored or returned unparseable output and the deterministic template was
     used instead, so the caller can surface it in the progress trace.
     """
-    messages = [{"role": "user", "content": _research_prompt(keyword, country.name, category)}]
+    c = country.name if country else ""
+    cat = category or ""
+    prov = provider.name if provider else ""
+
+    messages = [{"role": "user", "content": _research_prompt(keyword, c, cat, prov)}]
     try:
         text = openclaw.chat(cfg, messages)
     except openclaw.OpenClawError:
-        return _fallback(keyword, country.name, category), True
+        return _fallback(keyword, c, cat, prov), True
 
     obj = _extract_json(text)
     if obj is None:
-        return _fallback(keyword, country.name, category), True
+        return _fallback(keyword, c, cat, prov), True
 
-    return _coerce(obj, keyword, country.name, category), False
+    return _coerce(obj, keyword, c, cat, prov), False

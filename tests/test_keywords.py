@@ -13,7 +13,7 @@ import pytest
 from app.generation import keywords as kw
 from app.generation import writer
 from app.generation.references import default_refs
-from app.models import Country, CountryContext, LinkContext, ResearchResult
+from app.models import ArticleContext, Country, LinkContext, ResearchResult
 
 _KE = Country(id="ke", name="Kenya", code="KE", currency_code="KES", de_minimis_usd=0)
 
@@ -132,7 +132,7 @@ def test_to_draft_passes_when_all_keywords_present():
 
 
 def _ctx():
-    return CountryContext(
+    return ArticleContext(
         country=_KE,
         rate_lines=["- Electronics: 0% import duty, 16% VAT, 0% excise, 4.5% levy"],
         category_names=["Electronics"],

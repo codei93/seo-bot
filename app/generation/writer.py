@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from config import Config
 from ..clients import openclaw
-from ..models import CountryContext, Draft, LinkContext, ResearchResult
+from ..models import ArticleContext, Draft, LinkContext, ResearchResult
 from . import keywords as keywords_mod
 from . import links as links_mod
 from . import prompts
@@ -117,19 +117,28 @@ def _to_draft(
     allowed_urls: set[str] | None = None,
     min_faqs: int = prompts.MIN_FAQS,
     required_keywords: tuple[str, ...] = (),
+    category_required: bool = True,
 ) -> Draft:
     """Validate the parsed object against the contract and coerce to a Draft.
 
     Raises ValueError on a missing/empty *hard* field (title, meta, content,
-    category, image_query). `tldr` is derived if absent; `keyword_cluster` falls
-    back to `fallback_cluster`. FAQs are coerced and, if fewer than `min_faqs`
-    valid entries remain, a `FaqsShortfall` is raised so the caller can nudge
-    for more before soft-degrading. When `allowed_urls` is given, links in the
-    body whose URL isn't allowed are stripped. When `required_keywords` is given,
-    any phrase absent from the body+tldr+FAQs raises `KeywordShortfall` so the
-    caller can nudge (and, as a last resort, backfill it into a FAQ).
+    image_query, and `category` when *category_required*). `tldr` is derived if
+    absent; `keyword_cluster` falls back to `fallback_cluster`. FAQs are coerced
+    and, if fewer than `min_faqs` valid entries remain, a `FaqsShortfall` is
+    raised so the caller can nudge for more before soft-degrading. When
+    `allowed_urls` is given, links in the body whose URL isn't allowed are
+    stripped. When `required_keywords` is given, any phrase absent from the
+    body+tldr+FAQs raises `KeywordShortfall` so the caller can nudge (and, as a
+    last resort, backfill it into a FAQ).
+
+    *category_required* is False on an all-category post (provider-only, or a
+    country post with no category): the prompt asks for `""` there, so an empty
+    category is the contract being met, not a violation. The draft keeps the
+    empty string and `publish` maps it to a null `category_id`.
     """
-    hard = ("title", "meta_description", "content", "category", "image_query")
+    hard = ["title", "meta_description", "content", "image_query"]
+    if category_required:
+        hard.append("category")
     missing = [k for k in hard if not str(obj.get(k, "")).strip()]
     if missing:
         raise ValueError(f"Draft is missing required field(s): {', '.join(missing)}")
@@ -154,7 +163,8 @@ def _to_draft(
         title=str(obj["title"]).strip(),
         meta_description=str(obj["meta_description"]).strip(),
         content=content,
-        category=str(obj["category"]).strip(),
+        # "" on an all-category post; `publish` maps it to a null category_id.
+        category=str(obj.get("category", "")).strip(),
         image_query=str(obj["image_query"]).strip(),
         tldr=tldr,
         keyword_cluster=cluster,
@@ -164,16 +174,17 @@ def _to_draft(
 
 def generate_draft(
     cfg: Config,
-    ctx: CountryContext,
+    ctx: ArticleContext,
     all_categories: list[str],
     *,
-    category: str,
+    category: str | None,
     keyword: str,
     research: ResearchResult,
     cluster: list[str],
     links: LinkContext,
     refs: Refs | None = None,
     required_keywords: tuple[str, ...] = (),
+    all_countries: tuple[str, ...] = (),
 ) -> Draft:
     """Run the write agent for one article and return a validated Draft.
 
@@ -188,27 +199,51 @@ def generate_draft(
     retries with a targeted nudge, and on the final pass any phrase the model
     still omitted is deterministically backfilled into a FAQ so none is ever
     dropped.
+
+    *ctx* may carry no country (a provider-only or all-country post) and
+    *category* may be None. In that case the allowed-country list handed to the
+    system prompt is *all_countries* rather than the single target, so the model
+    knows the market it is writing for without singling one out.
     """
     refs = refs or default_refs()
     allowed = links.allowed_urls()
     fallback_cluster = tuple(cluster)
 
+    country_scoped = ctx.country is not None
+    category_scoped = bool(category)
+    provider_name = ctx.provider.name if ctx.provider else ""
+
+    # A country-scoped post pins the model to its one country; a cross-country
+    # post gets the full allowed list so it can address them as a group.
+    scoped_countries = (
+        [ctx.country.name] if ctx.country else list(all_countries)
+    )
+
     system = prompts.system_prompt(
-        [ctx.country.name], all_categories, keyword=keyword, refs=refs
+        scoped_countries,
+        all_categories,
+        keyword=keyword,
+        refs=refs,
+        provider=provider_name,
+        country_scoped=country_scoped,
+        category_scoped=category_scoped,
     )
     rate_lines = filter_rate_lines(ctx, category)
     user = prompts.user_prompt(
-        ctx.country.name,
-        ctx.country.currency_code,
-        ctx.country.de_minimis_usd,
+        ctx.country.name if ctx.country else "",
+        ctx.country.currency_code if ctx.country else "",
+        ctx.country.de_minimis_usd if ctx.country else 0.0,
         rate_lines,
-        category=category,
+        category=category or "",
         keyword=keyword,
         research=research,
         cluster=cluster,
         links=links,
         refs=refs,
         required_cluster=bool(required_keywords),
+        provider=provider_name,
+        provider_url=ctx.provider.base_url if ctx.provider else "",
+        all_countries=all_countries,
     )
     messages = [{"role": "user", "content": f"{system}\n\n{user}"}]
 
@@ -226,6 +261,7 @@ def generate_draft(
                 allowed_urls=allowed,
                 min_faqs=min_faqs,
                 required_keywords=required_keywords,
+                category_required=category_scoped,
             )
         except KeywordShortfall as err:
             last_err = err
@@ -233,9 +269,11 @@ def generate_draft(
                 # Model still dropped phrases after its retries — guarantee
                 # coverage deterministically by backfilling FAQs.
                 return _draft_with_backfilled_keywords(
-                    text, err.missing, ctx.country.name,
+                    text, err.missing,
+                    ctx.country.name if ctx.country else None,
                     fallback_cluster=fallback_cluster,
                     allowed_urls=allowed,
+                    category_required=category_scoped,
                 )
             messages.append({"role": "assistant", "content": text})
             messages.append({"role": "user", "content": prompts.keywords_retry_nudge(err.missing)})
@@ -249,7 +287,7 @@ def generate_draft(
             messages.append({"role": "user", "content": prompts.JSON_RETRY_NUDGE})
 
     raise ValueError(
-        f"Agent did not return a valid draft for {ctx.country.name} "
+        f"Agent did not return a valid draft for {keywords_mod.subject(ctx)} "
         f"after {attempts} attempts: {last_err}"
     )
 
@@ -257,10 +295,11 @@ def generate_draft(
 def _draft_with_backfilled_keywords(
     text: str,
     missing: list[str],
-    country: str,
+    country: str | None,
     *,
     fallback_cluster: tuple[str, ...],
     allowed_urls: set[str],
+    category_required: bool = True,
 ) -> Draft:
     """Parse the final model output and force any missing keywords into FAQs.
 
@@ -268,11 +307,15 @@ def _draft_with_backfilled_keywords(
     valid), then appends one FAQ per still-missing phrase via
     `keywords.backfill_faqs`. Guarantees a provided keyword is never dropped even
     when the model repeatedly refuses to place it.
+
+    *country* is None on a provider-only post, which `backfill_faqs` phrases for
+    any destination rather than naming a country the post never scoped to.
     """
     draft = _to_draft(
         extract_json(text),
         fallback_cluster=fallback_cluster,
         allowed_urls=allowed_urls,
+        category_required=category_required,
     )
     faqs = keywords_mod.backfill_faqs(draft.faqs, missing, country)
     return replace(draft, faqs=faqs)

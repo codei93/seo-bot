@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from ..models import Country, Link, LinkContext
+from ..models import Country, Link, LinkContext, Provider
 from .references import Refs, default_refs
 
 if TYPE_CHECKING:
@@ -41,36 +41,67 @@ def _country_segment(country: Country) -> str:
 
 
 def build_internal_links(
-    db: "Client | None", country: Country, *, current_slug: str = ""
+    db: "Client | None",
+    country: Country | None,
+    *,
+    current_slug: str = "",
+    provider: Provider | None = None,
 ) -> list[Link]:
     """Build the internal-link set: home, blog index, country page, related posts.
 
-    Always yields at least three (home + blog index + country page), so the
-    3-internal minimum is satisfiable even on a fresh DB. Related posts are a
-    best-effort query — any DB error degrades to the static three.
+    Always yields at least two (home + blog index), plus the country page when
+    the post targets a country. A provider-only post has no `/{code}` page to
+    link to — the client routes country pages, not provider pages — so the
+    3-internal minimum is instead met by related posts, and the anchors lean on
+    the calculator rather than a country name.
+
+    Related posts are a best-effort query — any DB error degrades to the statics.
     """
     links: list[Link] = [
         Link(url=_BASE, suggested_anchor="DutyPricing import duty calculator"),
         Link(url=f"{_BASE}/blog", suggested_anchor="import duty guides"),
-        Link(
-            url=f"{_BASE}/{_country_segment(country)}",
-            suggested_anchor=f"{country.name} import duty calculator",
-        ),
     ]
-    links += _related_posts(db, country, current_slug)
+    if country is not None:
+        links.append(
+            Link(
+                url=f"{_BASE}/{_country_segment(country)}",
+                suggested_anchor=f"{country.name} import duty calculator",
+            )
+        )
+    links += _related_posts(db, country, current_slug, provider)
     return links
 
 
-def _related_posts(db: "Client | None", country: Country, current_slug: str) -> list[Link]:
-    """Up to 3 recent published posts for the same country (best-effort)."""
+def _related_posts(
+    db: "Client | None",
+    country: Country | None,
+    current_slug: str,
+    provider: Provider | None = None,
+) -> list[Link]:
+    """Up to 3 recent published posts on the same axis (best-effort).
+
+    Filters by country when the post has one, else by provider — so a
+    provider-only post still gets real related links (other posts about the same
+    marketplace) rather than falling back to just home + blog index. With neither
+    axis the query is skipped: an unfiltered "recent posts" list isn't *related*
+    to anything, and a weak model given irrelevant anchors links them badly.
+    """
     if db is None:
         return []
     try:
-        res = (
+        query = (
             db.table("blog_posts")
             .select("slug, title")
-            .eq("country_id", country.id)
             .eq("is_published", True)
+        )
+        if country is not None:
+            query = query.eq("country_id", country.id)
+        elif provider is not None:
+            query = query.eq("provider_id", provider.id)
+        else:
+            return []
+        res = (
+            query
             .order("published_at", desc=True)
             .limit(4)  # fetch one extra in case the current slug is in the set
             .execute()
@@ -92,16 +123,26 @@ def _related_posts(db: "Client | None", country: Country, current_slug: str) -> 
 
 def build_links(
     db: "Client | None",
-    country: Country,
-    category: str,
+    country: Country | None,
+    category: str | None,
     *,
     current_slug: str = "",
     refs: Refs | None = None,
+    provider: Provider | None = None,
 ) -> LinkContext:
-    """Assemble the full internal + external link context for one article."""
+    """Assemble the full internal + external link context for one article.
+
+    With no country, `pick_sources` gets empty name/code and returns the `##
+    Global` allow-list entries (WCO, WTO and the like) — the right authorities to
+    cite for a cross-border post that isn't about one jurisdiction.
+    """
     refs = refs or default_refs()
-    internal = build_internal_links(db, country, current_slug=current_slug)
-    external = refs.pick_sources(country.name, country.code, limit=3)
+    internal = build_internal_links(
+        db, country, current_slug=current_slug, provider=provider
+    )
+    external = refs.pick_sources(
+        country.name if country else "", country.code if country else "", limit=3
+    )
     return LinkContext(internal=tuple(internal), external=tuple(external))
 
 

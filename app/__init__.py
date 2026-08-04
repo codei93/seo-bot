@@ -3,7 +3,7 @@
 Package layout:
 
 app/__init__.py          Package root
-app/models.py            Domain types (Country, Category, TaxRate, Draft, …)
+app/models.py            Domain types (Country, Category, Provider, TaxRate, Draft, …)
 app/db.py                Supabase client + CRUD helpers
 app/publish.py           Draft assembly, dedup, DB insert, cache revalidation
 app/clients/             External API clients

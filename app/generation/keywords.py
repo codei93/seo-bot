@@ -1,10 +1,15 @@
-"""Builds the per-country tax context that grounds each article.
+"""Builds the tax context that grounds each article.
 
 The actual web search happens *inside* the agent turn (the agent calls the
 web_search tool). This module's job is the other half of the niche: assembling
 the target country's real `tax_rates` into human-readable lines the prompt can
 inject, and mapping category UUIDs to names so the model sees "Electronics:
 25% duty" instead of opaque ids.
+
+A post is scoped by up to three optional axes — country, category, provider —
+so the context builder degrades gracefully: with no country there are no
+authoritative percentages, and the prompt is grounded in the landed-cost formula
+instead. See `ArticleContext` for the shape.
 """
 
 from __future__ import annotations
@@ -13,21 +18,38 @@ import random
 import re
 from typing import Iterable
 
-from ..models import Category, Country, CountryContext, TaxRate
+from ..models import ArticleContext, Category, Country, Provider, TaxRate
 
 # Collapses any run of whitespace to a single space (for keyword matching).
 _WS = re.compile(r"\s+")
 
 
 def build_context(
-    country: Country, categories: list[Category], rates: list[TaxRate]
-) -> CountryContext:
-    """Assemble grounded tax context for one country.
+    country: Country | None,
+    categories: list[Category],
+    rates: list[TaxRate],
+    provider: Provider | None = None,
+) -> ArticleContext:
+    """Assemble grounded context for one article.
 
-    Filters `rates` to this country, joins each to its category name, and
-    formats one line per category. Only categories with a rate row are offered
-    to the model, so it can't pick a category we have no figures for.
+    With a *country*: filters `rates` to it, joins each to its category name,
+    and formats one line per category. Only categories with a rate row are
+    offered to the model, so it can't pick a category we have no figures for.
+
+    Without a country (a provider-only or all-country post): there are no
+    authoritative percentages to inject — one country's rate would be wrong for
+    every other — so `rate_lines` stays empty and every active category is
+    offered instead. The writer grounds such a post in the landed-cost formula
+    from `references/stats.md` rather than in specific figures.
     """
+    if country is None:
+        return ArticleContext(
+            country=None,
+            rate_lines=[],
+            category_names=[c.name for c in categories],
+            provider=provider,
+        )
+
     by_id = {c.id: c for c in categories}
     lines: list[str] = []
     names: list[str] = []
@@ -44,16 +66,36 @@ def build_context(
             f"{r.vat_pct:g}% VAT, {r.excise_pct:g}% excise, {r.levy_pct:g}% levy"
         )
 
-    return CountryContext(country=country, rate_lines=lines, category_names=names)
+    return ArticleContext(
+        country=country, rate_lines=lines, category_names=names, provider=provider
+    )
 
 
-def pick_category(ctx: CountryContext, chosen: str | None = None) -> str:
-    """Select the category for one article.
+def subject(ctx: ArticleContext) -> str:
+    """A human label for what this article is about, for errors and traces.
+
+    Falls back through the axes so a message always names something: the
+    country, else the provider, else a generic label.
+    """
+    if ctx.country:
+        return ctx.country.name
+    if ctx.provider:
+        return ctx.provider.name
+    return "(no country or provider)"
+
+
+def pick_category(ctx: ArticleContext, chosen: str | None = None) -> str | None:
+    """Select the category for one article, or None for an all-category post.
 
     If *chosen* is given it is validated against the available categories
-    (case-insensitive). Otherwise a random category is picked so repeated
-    runs distribute across categories instead of always landing on the
-    same one.
+    (case-insensitive). Otherwise, for a country-scoped post a random category
+    is picked so repeated runs distribute across categories instead of always
+    landing on the same one.
+
+    Returns ``None`` when there is no country and no explicit choice: a
+    provider-only post ("how AliExpress shipping fees work") is deliberately
+    category-agnostic, and inventing a category for it would both narrow the
+    article and file it under a tag it doesn't earn.
 
     Raises ``ValueError`` when *chosen* doesn't match any available category.
     """
@@ -61,15 +103,24 @@ def pick_category(ctx: CountryContext, chosen: str | None = None) -> str:
         match = [n for n in ctx.category_names if n.casefold() == chosen.casefold()]
         if not match:
             raise ValueError(
-                f"Category {chosen!r} not available for {ctx.country.name}. "
+                f"Category {chosen!r} not available for {subject(ctx)}. "
                 f"Available: {', '.join(ctx.category_names)}"
             )
         return match[0]
+    # No country → no rate lines to anchor a category pick; stay category-free.
+    if ctx.country is None:
+        return None
     return random.choice(ctx.category_names)
 
 
-def filter_rate_lines(ctx: CountryContext, category: str) -> list[str]:
-    """Return only the rate line matching *category*."""
+def filter_rate_lines(ctx: ArticleContext, category: str | None) -> list[str]:
+    """Return only the rate line matching *category*.
+
+    Empty when *category* is None (an all-category post has no single rate line
+    to quote) or when the context carries no rates at all.
+    """
+    if not category:
+        return []
     return [l for l in ctx.rate_lines if l.strip().startswith(f"- {category}:")]
 
 
@@ -164,7 +215,7 @@ def count_present(
 def backfill_faqs(
     faqs: tuple[dict, ...],
     missing: Iterable[str],
-    country: str,
+    country: str | None,
 ) -> tuple[dict, ...]:
     """Append one natural FAQ per still-missing phrase so none is ever dropped.
 
@@ -173,8 +224,13 @@ def backfill_faqs(
     appears verbatim), with a short answer grounded in the target *country* —
     one FAQ per phrase, appended after the existing ones. Phrases already covered
     add nothing.
+
+    *country* is None on a provider-only post, in which case the answer is phrased
+    for any destination rather than naming a country the article never scoped to.
     """
     additions: list[dict] = []
+    # Provider-only posts have no destination country to name in the answer.
+    destination = f"into {country}" if country else "into most African countries"
     for phrase in missing:
         phrase = phrase.strip()
         if not phrase:
@@ -183,7 +239,7 @@ def backfill_faqs(
         if not question.endswith("?"):
             question += "?"
         answer = (
-            f"Yes. Commercial imports into {country} are assessed for import "
+            f"Yes. Commercial imports {destination} are assessed for import "
             f"tax, so budget for duty, VAT and any levies on the customs value. "
             f"Use the DutyPricing calculator to get the exact figure for your order."
         )

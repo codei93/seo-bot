@@ -6,6 +6,18 @@ allowed country list and topic scope, and the user prompt injects the target
 country's real `tax_rates` figures so the model quotes authoritative numbers
 instead of inventing them.
 
+An article is scoped by up to three optional axes — country, category, and
+provider (marketplace) — so both prompts are assembled from only the axes that
+are set. Two rules matter more than they look:
+
+1. A missing axis is *omitted*, never emitted as an empty field. "Target
+   country: " with nothing after it reads to a weak model as a blank to fill in,
+   and it invents one.
+2. With no target country, no percentages are supplied and the model is
+   explicitly forbidden from stating any — a rate is only authoritative for one
+   jurisdiction, so a cross-country post that quoted one would be wrong
+   everywhere else. Such posts are grounded in the landed-cost formula instead.
+
 This is the *write* phase (Phase B). SERP research happens earlier in
 `research.py` and is injected here as a small, already-validated structure, so
 the write call itself does not need the `web_search` tool. Brand voice comes
@@ -23,6 +35,7 @@ from .references import Refs
 # Keys the agent must return. The first five are the original flat contract;
 # `tldr` and `faqs` are the new hard-required fields. `keyword_cluster` is soft
 # (validated separately in `writer`, with a fallback) so it isn't listed here.
+# `category` is required only on a category-scoped post — see `writer._to_draft`.
 REQUIRED_KEYS = ("title", "meta_description", "content", "category", "image_query", "tldr", "faqs")
 
 # Minimum FAQs to accept after the soft-degrade retry (brief target is 6–8).
@@ -35,12 +48,24 @@ def system_prompt(
     *,
     keyword: str,
     refs: Refs,
+    provider: str = "",
+    country_scoped: bool = True,
+    category_scoped: bool = True,
 ) -> str:
     """Build the system prompt: niche + brand voice rules + output contract.
 
     `allowed_countries` / `categories` come straight from Supabase, so the niche
     tracks the live data. Voice rules come from the distilled `refs` accessors.
     *keyword* is the article's title and SEO focus.
+
+    The niche block adapts to the article's scope, because the old wording ("every
+    article must be about importing a specific category into ONE of the allowed
+    countries") actively fights a provider post:
+
+    - *provider* names the marketplace the post is about, when there is one.
+    - *country_scoped* False → the post applies to every country; the model is
+      told not to single one out, and no rates are quoted.
+    - *category_scoped* False → the post applies across categories.
     """
     country_list = ", ".join(allowed_countries)
     category_list = ", ".join(categories)
@@ -49,11 +74,98 @@ def system_prompt(
         f'50-70 chars, search-friendly."'
     )
 
+    # On an all-category post the model must return "" rather than guessing a
+    # category: a wrong guess would file the post under a tag it isn't about, and
+    # `publish` maps "" to a null `category_id`.
+    category_instruction = (
+        '"exactly one of the allowed categories"'
+        if category_scoped
+        else '"" (empty string — this article is not about one specific category)'
+    )
+    # The worked example can only cite real percentages when a country is fixed.
+    example_rule = (
+        "Use the given rates in the example."
+        if country_scoped
+        else "Use clearly-labelled hypothetical rates in the example and state that "
+        "real rates vary by country."
+    )
+
     banned = ", ".join(refs.banned_words()) or "(none)"
     voice = refs.voice_rules()
     tells = refs.ai_tells()
     humour = refs.humour_rules()
     facts = refs.brand_facts()
+
+    # The scope line replaces the old "one category into ONE country" rule, which
+    # would contradict the instruction on a provider-wide or all-country post.
+    if provider and not country_scoped and not category_scoped:
+        scope = (
+            f"- This article is about {provider} (an online marketplace DutyPricing "
+            f"supports) and applies to shoppers in ANY of the allowed countries.\n"
+            f"- Do NOT single out one country or one product category. Explain how "
+            f"importing from {provider} works in general, and refer to the allowed "
+            f"countries as a group where it helps."
+        )
+    elif provider and country_scoped and not category_scoped:
+        scope = (
+            f"- This article is about buying from {provider} and importing into the "
+            f"target country named below.\n"
+            f"- Do NOT single out one product category — cover the target country's "
+            f"import rules for {provider} orders generally."
+        )
+    elif provider and not country_scoped:
+        scope = (
+            f"- This article is about buying the target product category from "
+            f"{provider}, and applies to shoppers in ANY of the allowed countries.\n"
+            f"- Do NOT single out one country."
+        )
+    elif provider:
+        scope = (
+            f"- This article is about buying the target product category from "
+            f"{provider} and importing it into the target country named below."
+        )
+    elif not country_scoped and not category_scoped:
+        scope = (
+            "- This article applies to ANY of the allowed countries and product "
+            "categories. Do NOT single out one country or category."
+        )
+    elif not country_scoped:
+        scope = (
+            "- This article is about the target product category and applies to "
+            "shoppers in ANY of the allowed countries. Do NOT single out one country."
+        )
+    elif not category_scoped:
+        scope = (
+            "- This article is about the target country and applies across product "
+            "categories. Do NOT single out one category."
+        )
+    else:
+        scope = (
+            "- Every article must be about importing a specific category into ONE "
+            "of the allowed countries."
+        )
+
+    # With no target country there is no authoritative percentage to quote: a rate
+    # is only true for one jurisdiction. Ground the piece in the formula instead —
+    # this is the guardrail that stops a cross-country post inventing "typical" rates.
+    if country_scoped:
+        grounding = (
+            "- You will be given the REAL tax rates for the target country from "
+            'DutyPricing\'s database. Quote those exact percentages. Never invent or '
+            '"remember" different rates.'
+        )
+    else:
+        grounding = (
+            "- This article covers more than one country, so NO specific percentages "
+            "are provided and you must NOT state any. Do not write a duty, VAT, "
+            "excise or levy percentage for any country, and do not describe a rate as "
+            '"typical" or "usually around" a figure.\n'
+            "- Explain the landed-cost FORMULA and the order the charges apply in, "
+            "and tell the reader to use the DutyPricing calculator for the exact "
+            "figure for their country and order.\n"
+            "- Your worked example must use clearly hypothetical placeholder rates, "
+            "labelled as an illustration, not as any country's real rates."
+        )
 
     return f"""You are the content writer for DutyPricing, a cross-border customs \
 duty calculator for African countries.
@@ -65,13 +177,10 @@ total landed cost.
 STRICT NICHE — do not stray outside it:
 - Allowed destination countries (use ONLY these): {country_list}.
 - Allowed product categories: {category_list}.
-- Every article must be about importing a specific category into ONE of the \
-allowed countries.
+{scope}
 
 GROUNDING:
-- You will be given the REAL tax rates for the target country from DutyPricing's \
-database. Quote those exact percentages. Never invent or "remember" different \
-rates.
+{grounding}
 - Brand facts: {facts}
 
 BRAND VOICE — write like this:
@@ -102,7 +211,7 @@ OUTPUT — respond with a JSON object in a ```json fenced block:
 {{
 {title_instruction},
   "meta_description": "Compelling SEO meta description, 140-160 chars",
-  "category": "exactly one of the allowed categories",
+  "category": {category_instruction},
   "image_query": "Short Unsplash search (2-4 words) of a real visual scene related to \
 imports, customs, taxes, or trade. Tie it to the keyword's product context. \
 Good: 'customs inspection cargo', 'port container terminal', 'import tax documents'. \
@@ -111,7 +220,7 @@ Bad: broad terms like 'electronics', or anything with a country name.",
   "keyword_cluster": [<the 4-6 related search phrases you are targeting, as strings>],
   "faqs": [<6-8 objects, each {{"question": "...", "answer": "2-4 sentence answer"}}>],
   "content": "The full article body in Markdown. Use ## headings, short paragraphs \
-separated by blank lines, and a worked landed-cost example using the given rates. \
+separated by blank lines, and a worked landed-cost example. {example_rule} \
 KEYWORD CONSISTENCY: the first sentence or first paragraph MUST contain the exact title string."
 }}
 Do not add commentary before or after the JSON block."""
@@ -130,6 +239,9 @@ def user_prompt(
     links: LinkContext,
     refs: Refs,
     required_cluster: bool = False,
+    provider: str = "",
+    provider_url: str = "",
+    all_countries: tuple[str, ...] = (),
 ) -> str:
     """Build the per-article instruction with rates, research, links, and voice.
 
@@ -138,11 +250,64 @@ def user_prompt(
     mirror; *links* carries the exact URLs the model may use; *refs* supplies one
     topical story + opinion. When *required_cluster* is set the cluster phrases
     were explicitly provided by the caller and must ALL appear (body or FAQ).
+
+    *country* and *category* may be empty strings, and *provider* may be set, so
+    the target block lists only the axes that exist — a blank "Target country:"
+    line reads to a weak model as a field it should fill in, and it will happily
+    invent one. *all_countries* is used in place of a single country to tell a
+    cross-country post which markets it is speaking to.
     """
     rates_block = "\n".join(rate_lines) if rate_lines else "(no category rates on file)"
     de_minimis = (
         f"${de_minimis_usd:.0f} USD" if de_minimis_usd > 0 else "no de-minimis relief"
     )
+
+    # Build the target block from the axes that are actually set, so no line is
+    # ever emitted with an empty value.
+    target_lines: list[str] = []
+    if provider:
+        target_lines.append(
+            f"Marketplace: {provider}" + (f" ({provider_url})" if provider_url else "")
+        )
+    if country:
+        target_lines.append(f"Target country: {country}")
+        target_lines.append(f"Local currency: {currency}")
+        target_lines.append(f"De-minimis threshold: {de_minimis}")
+    else:
+        target_lines.append(
+            "Target country: none — this post applies to every market DutyPricing "
+            "covers: " + (", ".join(all_countries) if all_countries else "all supported countries")
+        )
+    if category:
+        target_lines.append(f"Product category: {category}")
+    else:
+        target_lines.append("Product category: none — write across categories")
+    target_block = "\n".join(target_lines)
+
+    # With a country, the rates are authoritative and must be quoted. Without one,
+    # say so explicitly — an empty rates block otherwise invites invention.
+    if country:
+        rates_section = (
+            "REAL tax rates from the DutyPricing database (quote these exactly):\n"
+            f"{rates_block}"
+        )
+        example_step = (
+            "2. Include a worked example computing the landed cost on a sample "
+            "order using the exact rates above."
+        )
+    else:
+        rates_section = (
+            "TAX RATES: none supplied, because this post is not about one country. "
+            "Do NOT state any duty, VAT, excise or levy percentage for any country, "
+            "and do not call a figure typical or approximate. Explain the landed-cost "
+            "formula and the order charges apply in, then point the reader at the "
+            "DutyPricing calculator for their own country and order."
+        )
+        example_step = (
+            "2. Include a worked example computing the landed cost on a sample "
+            "order using clearly-labelled hypothetical rates, and say in the same "
+            "paragraph that the real rates depend on the destination country."
+        )
 
     h2_block = "\n".join(f"- {t}" for t in research.h2_topics) or "- (decide a sensible structure)"
     paa_block = "\n".join(f"- {q}" for q in research.paa_questions) or "- (write natural FAQs)"
@@ -161,8 +326,11 @@ def user_prompt(
         f'- [{l.suggested_anchor}]({l.url})' for l in links.external
     ) or "- (none available)"
 
-    story = refs.pick_story(keyword, category, country)
-    opinion = refs.pick_opinion(keyword, category, country)
+    # Empty axes are dropped rather than passed as "" — `_pick_topical` scores by
+    # substring hit, and "" matches every section, flattening the ranking.
+    pick_terms = tuple(t for t in (keyword, category, country, provider) if t)
+    story = refs.pick_story(*pick_terms)
+    opinion = refs.pick_opinion(*pick_terms)
     flavour = ""
     if story:
         flavour += f"\nOptionally weave in ONE of these (adapt, don't recite): {story}"
@@ -171,13 +339,9 @@ def user_prompt(
 
     return f"""Write one article about: {keyword}
 
-Target country: {country}
-Product category: {category}
-Local currency: {currency}
-De-minimis threshold: {de_minimis}
+{target_block}
 
-REAL tax rates from the DutyPricing database (quote these exactly):
-{rates_block}
+{rates_section}
 
 SERP RESEARCH — match the winning shape:
 - Format: {research.format}
@@ -199,8 +363,7 @@ Include 2-3 of these external authoritative links:
 
 Steps:
 1. Write the article about {keyword}, matching the research shape above.
-2. Include a worked example computing the landed cost on a sample order using \
-the exact rates above.
+{example_step}
 3. Place the internal and external links naturally in the body using the urls given.
 4. Ensure the `title` value appears verbatim (case-insensitive) in the first paragraph.
 

@@ -14,10 +14,27 @@ goes live.
 
 Two modes:
 
-- **CLI mode** — supply `--keyword` and `--country` together to write about a
-  specific topic.
+- **CLI mode** — supply `--keyword` plus at least one of `--country` /
+  `--provider` to write about a specific topic.
 - **DB mode** — no arguments; pulls the next unused keyword from the
   `seo_keywords` table.
+
+### Three scope axes
+
+`blog_posts.country_id`, `category_id`, and `provider_id` are all nullable, so a
+post can be scoped by any combination of the three:
+
+| Scope | Example | Grounding |
+| --- | --- | --- |
+| country (+ category) | "Electronics import duty in Kenya" | that country's real `tax_rates` |
+| provider only | "Does AliExpress charge import duty?" | the landed-cost **formula**, no percentages |
+| provider + country | "AliExpress electronics duty in Kenya" | that country's real `tax_rates` |
+
+The middle row is the important one. A duty percentage is only authoritative for
+one jurisdiction, so a post that spans countries is given **no** figures and the
+prompt explicitly forbids stating any (including "typical" or "around X%"). It
+explains the landed-cost formula and sends the reader to the calculator instead.
+Its worked example uses clearly-labelled hypothetical rates.
 
 > The full design spec lives in [`_docs/seo-bot-plan.md`](_docs/seo-bot-plan.md);
 > the richer-pipeline upgrade is in
@@ -28,9 +45,9 @@ Two modes:
 ## How it works
 
 ```
-read countries + categories + tax_rates (service-role, bypasses RLS)
+read countries + categories + providers + tax_rates (service-role, bypasses RLS)
 
-per keyword/country target (7-stage pipeline, printed live):
+per keyword target (7-stage pipeline, printed live):
   [1] cluster       build_cluster or custom secondary   → 4-6 phrases
   [2] links         build_links     → 3-5 internal (from DB) + 2-3 external
                                        (allow-list) — exact URLs, no hallucination
@@ -41,15 +58,24 @@ per keyword/country target (7-stage pipeline, printed live):
                                        content, tldr, keyword_cluster, faqs[6-8],
                                        grounded in the real rates + brand voice
   [5] cover image   fetch_cover     → Unsplash hero for the draft's image_query
-  [6] publish       publish_draft   → resolve FKs, dedupe by slug, fold TL;DR
-                                       into body, INSERT is_published=false
+  [6] publish       publish_draft   → resolve FKs (country/category/provider,
+                                       any may be null), dedupe by slug, fold
+                                       TL;DR into body, INSERT is_published=false
   [7] mark used     upsert + mark is_used=true in seo_keywords
 ```
 
 The niche ("only Supabase countries × import-tax topics") is enforced in the
 **prompt** (allowed country list + topic scope are injected) and **post-filtered**
-on insert (a draft whose category isn't a real `categories` row is rejected).
-The percentages come from the DB, not the model — research only adds freshness.
+on insert (a draft whose category isn't a real `categories` row is rejected —
+unless the post was never category-scoped, where an empty category is the
+contract being met). A draft with no country, category, *and* provider is
+rejected outright: it would be filed nowhere. The percentages come from the DB,
+not the model — research only adds freshness.
+
+Every stage takes the scope axes as optional, and the prompts are assembled from
+only the axes that are set. A missing axis is *omitted* rather than sent as an
+empty field: a bare `Target country:` line reads to a weak model as a blank to
+fill in, and it will invent one.
 
 **Two agent calls, not one:** research (with `web_search`) and writing are split
 so each has a small, reliable JSON contract — important for the weaker local
@@ -67,7 +93,10 @@ change needed.
 **Links** are deterministic: internal URLs are built from the resolved country
 and a query of existing `blog_posts` (so they're guaranteed real), external URLs
 come only from `references/sources.md`. Anything the model links to that isn't on
-the supplied set is stripped before insert.
+the supplied set is stripped before insert. A provider-only post has no country
+page to link to (the client routes `/{code}`, not providers), so its related
+links come from other posts about the same provider, and its external sources are
+the `## Global` allow-list entries rather than one country's revenue authority.
 
 ---
 
@@ -167,24 +196,36 @@ set `FAQS_COLUMN_ENABLED=true` and have the client render the FAQ block +
 
 ---
 
-## DB migration
+## DB migrations
 
-Run this migration to create the `seo_keywords` table (needed for DB mode):
+Run these migrations (all live in the client repo) before using the bot:
 
 ```bash
-# Apply via Supabase dashboard or CLI
-# File: client/supabase/migrations/20260627170000_create_seo_keywords.sql
+# Apply via Supabase dashboard or CLI, in order:
+# client/supabase/migrations/20260627170000_create_seo_keywords.sql   (DB mode)
+# client/supabase/migrations/20260804000000_add_provider_id_to_blog_posts.sql
+# client/supabase/migrations/20260804000100_add_provider_id_to_seo_keywords.sql
 ```
+
+The last two add the `provider_id` axis. Without them a provider-scoped run
+fails on insert (`blog_posts` has no such column) — country-scoped runs are
+unaffected.
 
 ---
 
 ## Usage
 
 ```bash
-# CLI mode — --keyword + --country required together
+# CLI mode — --keyword plus --country and/or --provider
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE --category electronics
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE --keyword "Nigeria electronics duties 2026" --country NG
+
+# Provider-only — applies to every market, no percentages quoted
+python3 main.py --keyword "Does AliExpress charge import duty" --provider AliExpress
+
+# Provider + country — a marketplace post grounded in one country's real rates
+python3 main.py --keyword "AliExpress electronics duty in Kenya" --provider AliExpress --country KE --category electronics
 
 # With custom secondary keywords (comma-separated)
 python3 main.py --publish --keyword "Electronics import duty in South Africa" --country ZA --category electronics --secondary-keywords "electronics VAT ZA,how much is duty on electronics in ZA,ZA customs electronics"
@@ -200,15 +241,17 @@ python3 main.py --publish --keyword "Kenya electronics duties 2026" --country KE
 # Codes, names, slugs all work interchangeably
 python3 main.py --keyword "Nigeria electronics duties 2026" --country Nigeria --category Electronics
 
-# Error — must use both or neither
-python3 main.py --keyword "Kenya electronics duties 2026"  # error (no --country)
+# Error — a keyword needs a subject, and a scope flag needs a keyword
+python3 main.py --keyword "Kenya electronics duties 2026"  # error (no --country/--provider)
 python3 main.py --country KE         # error (no --keyword)
 python3 main.py                       # error if no unused keywords in DB
 ```
 
 Keyword rows can be seeded directly in Supabase (`seo_keywords` table) with the
-target keyword, `country_id`, and optional `category_id`. Once used the row is
-marked `is_used = true` and will not be picked again.
+target keyword and any combination of `country_id`, `category_id`, and
+`provider_id` — a provider-only row leaves the other two null. A row with all
+three null is skipped (nothing to write about). Once used the row is marked
+`is_used = true` and will not be picked again.
 
 By default drafts land with `is_published = false`, so they do **not** appear on
 the public site until someone flips `is_published = true` (and sets
@@ -221,7 +264,9 @@ the public site until someone flips `is_published = true` (and sets
 Offline unit tests (no network / DB) cover slug generation, read-time, category
 resolution, JSON-draft parsing (incl. FAQs / TL;DR / cluster coercion + link
 stripping), SERP-research parsing and fallback, the reference loader, the keyword
-cluster, link building/validation, and the row builder:
+cluster, link building/validation, the row builder, and the three scope axes
+(`test_provider.py` — a provider-only post through the whole pipeline, plus the
+guarantee that such a post quotes no percentages):
 
 ```bash
 pytest

@@ -34,6 +34,20 @@ class Category:
 
 
 @dataclass(frozen=True)
+class Provider:
+    """A row from `providers` — a marketplace the bot can write about.
+
+    The third addressing axis alongside country and category: a post may be
+    about AliExpress's shipping fees with no country or category attached. Only
+    the fields the prompt and the `blog_posts.provider_id` FK need.
+    """
+
+    id: str
+    name: str
+    base_url: str
+
+
+@dataclass(frozen=True)
 class TaxRate:
     """A row from `tax_rates`, the authoritative duty/VAT/excise/levy figures."""
 
@@ -46,12 +60,29 @@ class TaxRate:
 
 
 @dataclass(frozen=True)
-class CountryContext:
-    """Everything the prompt needs about one target country."""
+class ArticleContext:
+    """Everything the prompt needs about one article's subject.
 
-    country: Country
+    Was `CountryContext` back when every post was country-scoped. All three
+    axes are now independently optional, mirroring the nullable
+    `blog_posts.country_id` / `category_id` / `provider_id`:
+
+    - country + category  → the classic "duty on electronics in Kenya" post,
+      grounded in that country's real `tax_rates` (`rate_lines` is populated).
+    - provider only       → "how AliExpress calculates shipping fees", which
+      applies everywhere; `rate_lines` is empty and the article is grounded in
+      the landed-cost *formula* instead of specific percentages.
+    - all three           → "AliExpress electronics duty in Kenya".
+
+    `rate_lines` is empty whenever there is no country, because a percentage is
+    only authoritative for one country — a cross-country post that quoted one
+    country's rate would be wrong everywhere else.
+    """
+
+    country: Country | None
     rate_lines: list[str]        # pre-formatted "Category: X% duty, Y% VAT, ..."
-    category_names: list[str]    # categories this country actually has rates for
+    category_names: list[str]    # categories available for this target
+    provider: Provider | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +93,11 @@ class Draft:
     `keyword_cluster`, and `faqs` are the richer fields added to mirror brief's
     structured output. Collections are tuples so the dataclass stays hashable
     (frozen + mutable defaults don't mix).
+
+    `category` is `""` on a provider-only or all-category post — the model is
+    told to omit it when the article isn't about one product category, and
+    `publish` maps the empty string to a null `blog_posts.category_id` rather
+    than rejecting the draft.
     """
 
     title: str
@@ -118,9 +154,44 @@ class LinkContext:
 
 @dataclass(frozen=True)
 class KeywordTarget:
-    """An unused keyword row from seo_keywords with its resolved country."""
+    """One article to write: a keyword plus whichever axes scope it.
+
+    Mirrors a `seo_keywords` row with its FKs resolved. Every axis is optional
+    but at least one must be set, so a target is always *about* something:
+
+    - `country` None  → the post applies to every country; no `tax_rates` are
+      injected and `country_id` lands null.
+    - `category` None → with a country, a category is picked at generation time
+      (the old behaviour, so country-scoped runs are unchanged); with a provider
+      and no country it stays None and `category_id` lands null.
+    - `provider` set  → the post is about that marketplace and is filed under
+      `blog_posts.provider_id`.
+
+    `is_valid` is what the CLI and the DB queue both check before spending an
+    agent call on a target that couldn't be filed anywhere.
+    """
 
     keyword: str
-    country: Country
-    category: str | None  # None means "pick randomly at generation time"
+    country: Country | None = None
+    category: str | None = None
     secondary_keywords: tuple[str, ...] = ()  # custom cluster; empty = use build_cluster
+    provider: Provider | None = None
+
+    @property
+    def is_valid(self) -> bool:
+        """True when the target names at least one axis to write about.
+
+        A keyword with no country, no category, and no provider has nothing to
+        ground the article in — the writer would have no rates, no formula
+        context, and nowhere to file the result.
+        """
+        return bool(self.country or self.provider or self.category)
+
+    @property
+    def is_provider_only(self) -> bool:
+        """True for a marketplace post with no country and no category.
+
+        These skip the `tax_rates` grounding entirely and are written against
+        the landed-cost formula instead.
+        """
+        return bool(self.provider) and not self.country and not self.category

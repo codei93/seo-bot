@@ -1,19 +1,31 @@
 """DutyBridge SEO bot — entry point.
 
-Reads the live niche (countries × categories × tax_rates) from Supabase, then
-generates blog drafts. Two modes:
+Reads the live niche (countries × categories × providers × tax_rates) from
+Supabase, then generates blog drafts. Two modes:
 
-**CLI mode** — ``--keyword`` + ``--country`` (both required together):
+**CLI mode** — ``--keyword`` plus at least one of ``--country`` / ``--provider``:
     python main.py --keyword "Kenya electronics duties 2026" --country KE
     python main.py --keyword "Kenya electronics duties 2026" --country KE --category electronics
+    python main.py --keyword "Does AliExpress charge import duty" --provider AliExpress
 
-**DB mode** — no ``--keyword`` / ``--country``:
+**DB mode** — no scope flags:
     python main.py                      # pulls next unused keyword from seo_keywords
     python main.py --dry-run            # same, but never writes the DB
+
+A post is scoped by up to three independent axes, matching the nullable
+`blog_posts.country_id` / `category_id` / `provider_id`:
+
+- ``--country`` (+ optional ``--category``) — the classic post, grounded in that
+  country's real `tax_rates`.
+- ``--provider`` alone — a marketplace post that applies to every market. No
+  percentages are quoted; it's grounded in the landed-cost formula instead.
+- both — a marketplace post narrowed to one country, with that country's rates.
 
 Usage:
     python main.py --keyword "Kenya electronics duties 2026" --country KE
     python main.py --keyword "Kenya electronics duties 2026" --country KE --category electronics
+    python main.py --keyword "Does AliExpress charge import duty" --provider AliExpress
+    python main.py --keyword "AliExpress duties in Kenya" --provider AliExpress --country KE
     python main.py                      # pull next unused keyword from seo_keywords
     python main.py --dry-run            # dry-run in either mode
     python main.py --keyword "Kenya electronics duties 2026" --country KE --publish
@@ -30,7 +42,7 @@ from app import db as db_mod
 from app.clients import unsplash
 from app.generation import keywords, links as links_mod, research, writer
 from app.generation.references import default_refs
-from app.models import Category, Country, KeywordTarget
+from app.models import Category, Country, KeywordTarget, Provider
 from app.publish import publish_draft
 from app.db import create_admin_client
 
@@ -58,8 +70,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="append",
         default=[],
         metavar="TEXT",
-        help="Blog topic (repeatable, pairs with --country). "
-        "Omit both --keyword and --country to pull the next unused keyword from the DB.",
+        help="Blog topic (repeatable, needs --country and/or --provider). "
+        "Omit all scope flags to pull the next unused keyword from the DB.",
     )
     p.add_argument(
         "--country",
@@ -67,8 +79,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         default=[],
         metavar="CODE|NAME",
         help="Target a country by code or name (e.g. KE, Kenya). "
-        "(repeatable, pairs with --keyword). "
-        "Omit both --keyword and --country to pull the next unused keyword from the DB.",
+        "(repeatable, aligned to keywords). Omit it with --provider for a post "
+        "that applies to every market.",
     )
     p.add_argument(
         "--limit",
@@ -83,7 +95,17 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         metavar="SLUG|NAME",
         help="Force a specific category by slug or name (e.g. electronics, Electronics). "
         "(repeatable, aligned to keywords). "
-        "Default: random pick each run.",
+        "Default: random pick per country, or none for a provider-only post.",
+    )
+    p.add_argument(
+        "--provider",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Write about a marketplace by name (e.g. AliExpress). "
+        "(repeatable, aligned to keywords). Pair with --keyword. May be used "
+        "instead of --country for a post that applies to every market, or "
+        "alongside it to narrow the post to one country.",
     )
     p.add_argument(
         "--secondary-keywords",
@@ -112,24 +134,54 @@ def _resolve_country(identifier: str, all_countries: list[Country]) -> Country |
     return by_code.get(identifier.casefold()) or by_name.get(identifier.casefold())
 
 
-def _build_cli_targets(
-    args: argparse.Namespace, countries: list[Country]
-) -> list[KeywordTarget]:
-    """Build KeywordTarget list from CLI --keyword / --country pairs.
+def _resolve_provider(identifier: str, all_providers: list[Provider]) -> Provider | None:
+    """Match a provider by name (case-insensitive)."""
+    by_name = {p.name.casefold(): p for p in all_providers}
+    return by_name.get(identifier.casefold())
 
-    ``--category`` is optional per position; missing entries get None.
+
+def _build_cli_targets(
+    args: argparse.Namespace, countries: list[Country], providers: list[Provider]
+) -> list[KeywordTarget]:
+    """Build KeywordTarget list from CLI --keyword / --country / --provider triples.
+
+    Each of ``--country``, ``--category``, and ``--provider`` is optional per
+    position, but a keyword needs at least one of country or provider or it has
+    no subject. Positional lists shorter than ``--keyword`` reuse their last
+    entry for country and provider (so one ``--provider AliExpress`` applies to
+    every keyword in the run), while ``--category`` pads with None — an absent
+    category means "pick one" or "no category", not "reuse the previous".
+
     ``--secondary-keywords`` is a single comma-separated string applied to all targets.
     """
     secondary = tuple(s.strip() for s in args.secondary_keywords.split(",") if s.strip()) if args.secondary_keywords else ()
     targets: list[KeywordTarget] = []
     for i, kw in enumerate(args.keyword):
-        country_name = args.country[i] if i < len(args.country) else args.country[-1]
-        country = _resolve_country(country_name, countries)
-        if country is None:
-            print(f"  ! unknown/inactive country: {country_name!r} (keyword {kw!r} skipped)")
-            continue
+        country = None
+        if args.country:
+            country_name = args.country[i] if i < len(args.country) else args.country[-1]
+            country = _resolve_country(country_name, countries)
+            if country is None:
+                print(f"  ! unknown/inactive country: {country_name!r} (keyword {kw!r} skipped)")
+                continue
+
+        provider = None
+        if args.provider:
+            provider_name = args.provider[i] if i < len(args.provider) else args.provider[-1]
+            provider = _resolve_provider(provider_name, providers)
+            if provider is None:
+                print(f"  ! unknown/inactive provider: {provider_name!r} (keyword {kw!r} skipped)")
+                continue
+
         cat = args.category[i] if i < len(args.category) else None
-        targets.append(KeywordTarget(keyword=kw, country=country, category=cat, secondary_keywords=secondary))
+        target = KeywordTarget(
+            keyword=kw, country=country, category=cat,
+            secondary_keywords=secondary, provider=provider,
+        )
+        if not target.is_valid:
+            print(f"  ! keyword {kw!r} has no country, provider, or category — skipped")
+            continue
+        targets.append(target)
     return targets
 
 
@@ -151,14 +203,23 @@ def _generate_for_target(
     category_names: list[str],
     dry_run: bool,
     publish: bool = False,
+    all_country_names: tuple[str, ...] = (),
 ) -> int:
     """Generate and publish one article for *target*. Returns 1 on error, 0 on success.
 
     Pipeline (7 stages, traced via `_stage`):
     cluster → links → research → write → cover → publish → mark used.
+
+    *target* may name any combination of country, category, and provider.
+    *all_country_names* is the full active-country list, handed to the writer so
+    a post with no target country still knows which markets it addresses.
     """
-    ctx = keywords.build_context(target.country, categories, rates)
-    if not ctx.rate_lines:
+    ctx = keywords.build_context(target.country, categories, rates, provider=target.provider)
+    # Rates are only required for a country-scoped post: that's the case whose
+    # whole value is quoting real percentages. A provider-only or all-country post
+    # is grounded in the landed-cost formula instead, so an empty rate set is
+    # expected rather than a failure.
+    if target.country is not None and not ctx.rate_lines:
         print(f"  ! no tax_rates on file for {target.country.name} — skipping")
         return 1
 
@@ -171,18 +232,28 @@ def _generate_for_target(
     try:
         category = keywords.pick_category(ctx, cat_arg)
     except ValueError as err:
-        print(f"→ {target.country.name}")
+        print(f"→ {keywords.subject(ctx)}")
         print(f"  ✗ {err}")
         return 1
 
-    # Resolve the category name to a UUID for seo_keywords upsert.
+    # Resolve the category name to a UUID for seo_keywords upsert (None when the
+    # post is deliberately category-free).
     category_id: str | None = None
     for c in categories:
         if c.name == category:
             category_id = c.id
             break
 
-    print(f"→ {target.country.name} ({category}) [{target.keyword}]")
+    # Header names every axis in play so the trace is readable for all shapes,
+    # e.g. "→ AliExpress · Kenya (Electronics) [keyword]" or "→ AliExpress [keyword]".
+    scope = " · ".join(
+        part for part in (
+            target.provider.name if target.provider else "",
+            target.country.name if target.country else "all countries",
+        ) if part
+    )
+    cat_tag = f" ({category})" if category else " (all categories)"
+    print(f"→ {scope}{cat_tag} [{target.keyword}]")
     refs = default_refs()
 
     # 1. Keyword cluster (custom secondary keywords or auto-generated).
@@ -190,17 +261,23 @@ def _generate_for_target(
         cluster = list(target.secondary_keywords)
         _stage(1, "cluster", detail=f"{len(cluster)} custom phrases")
     else:
-        cluster = research.build_cluster(target.keyword, target.country, category)
+        cluster = research.build_cluster(
+            target.keyword, target.country, category, provider=target.provider
+        )
         _stage(1, "cluster", detail=f"{len(cluster)} phrases")
 
     # 2. Link context (DB internal + allow-listed external).
-    link_ctx = links_mod.build_links(db, target.country, category, refs=refs)
+    link_ctx = links_mod.build_links(
+        db, target.country, category, refs=refs, provider=target.provider
+    )
     _stage(2, "links", detail=f"{len(link_ctx.internal)} internal, {len(link_ctx.external)} external")
 
     # 3. SERP research (the web_search agent call — slow).
     _stage(3, "research", mark="…", detail="web_search")
     try:
-        serp, used_fallback = research.research_serp(cfg, target.keyword, target.country, category)
+        serp, used_fallback = research.research_serp(
+            cfg, target.keyword, target.country, category, provider=target.provider
+        )
     except Exception as err:
         _stage(3, "research", mark="✗", detail=str(err))
         return 1
@@ -215,6 +292,7 @@ def _generate_for_target(
             category=category, keyword=target.keyword,
             research=serp, cluster=cluster, links=link_ctx, refs=refs,
             required_keywords=target.secondary_keywords,
+            all_countries=all_country_names,
         )
     except Exception as err:
         _stage(4, "write draft", mark="✗", detail=str(err))
@@ -254,7 +332,10 @@ def _generate_for_target(
         publish=publish,
         site_url=cfg.site_url,
         revalidation_token=cfg.revalidation_token,
-
+        provider=target.provider,
+        # The model was asked for an empty category when the post isn't
+        # category-scoped, so don't run the off-niche category filter on it.
+        category_expected=bool(category),
     )
     pub_mark = "✓" if result.status in ("created",) else "✗"
     pub_detail = f"{result.status}: {result.slug}"
@@ -270,7 +351,13 @@ def _generate_for_target(
 
     # 7. Mark keyword used (store secondary keywords too).
     if target.keyword and result.status == "created":
-        db_mod.upsert_keyword(db, target.keyword, target.country.id, category_id=category_id, secondary_keywords=target.secondary_keywords)
+        db_mod.upsert_keyword(
+            db, target.keyword,
+            country_id=target.country.id if target.country else None,
+            category_id=category_id,
+            secondary_keywords=target.secondary_keywords,
+            provider_id=target.provider.id if target.provider else None,
+        )
         if not dry_run:
             db_mod.mark_keyword_is_used(db, target.keyword)
             _stage(7, "mark used", detail="keyword marked used")
@@ -281,7 +368,8 @@ def _generate_for_target(
 
     if dry_run:
         print(f"    title:    {draft.title}")
-        print(f"    category: {draft.category}")
+        print(f"    scope:    {scope}{cat_tag}")
+        print(f"    category: {draft.category or '(none)'}")
         print(f"    tldr:     {draft.tldr}")
         print(f"    cluster:  {', '.join(draft.keyword_cluster)}")
         print(f"    faqs:     {len(draft.faqs)} — {[f['question'] for f in draft.faqs][:3]}")
@@ -296,11 +384,20 @@ def main(argv: list[str]) -> int:
     args = _parse_args(argv)
     cfg = Config.load()
 
-    # Validate: --keyword and --country must be both given or both omitted.
-    if bool(args.keyword) != bool(args.country):
+    # A scope flag needs a keyword to attach to. --keyword itself needs at least
+    # one scope: a country (the classic post) or a provider (a marketplace post
+    # that spans countries). --category alone is not enough to ground an article.
+    scoped = bool(args.country or args.provider)
+    if scoped and not args.keyword:
         print(
-            "Error: --keyword and --country must be used together "
-            "(both given or both omitted)."
+            "Error: --country / --provider must be used with --keyword "
+            "(omit all of them to pull the next unused keyword from the DB)."
+        )
+        return 1
+    if args.keyword and not scoped:
+        print(
+            "Error: --keyword needs --country and/or --provider so the article "
+            "has a subject."
         )
         return 1
 
@@ -318,12 +415,16 @@ def main(argv: list[str]) -> int:
 
     countries = db_mod.get_countries(db)
     categories = db_mod.get_categories(db)
+    providers = db_mod.get_providers(db)
     rates = db_mod.get_tax_rates(db)
     category_names = [c.name for c in categories]
+    # Handed to the writer so a post with no target country can still name the
+    # markets DutyPricing covers instead of inventing a scope.
+    all_country_names = tuple(c.name for c in countries)
 
     # Build the list of targets.
     if args.keyword:
-        targets = _build_cli_targets(args, countries)
+        targets = _build_cli_targets(args, countries, providers)
     else:
         targets = _build_db_target(db)
 
@@ -344,6 +445,7 @@ def main(argv: list[str]) -> int:
         err = _generate_for_target(
             cfg, db, target, categories, rates, category_names, args.dry_run,
             publish=args.publish,
+            all_country_names=all_country_names,
         )
         errors += err
 
