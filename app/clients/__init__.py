@@ -1,6 +1,7 @@
 """External API clients.
 
 Modules:
-- openclaw:  OpenClaw gateway agent client (OpenAI-compatible endpoint).
+- llm:       provider-agnostic chat-completions client with a per-stage fallback
+             chain (OpenClaw, DeepSeek, Gemini, OpenRouter, Groq, Ollama, …).
 - unsplash:  Unsplash cover-image lookup.
 """

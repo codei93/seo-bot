@@ -19,7 +19,7 @@ import json
 import re
 
 from config import Config
-from ..clients import openclaw
+from ..clients import llm
 from ..models import Country, Provider, ResearchResult
 
 # ── Cluster (pure Python) ────────────────────────────────────────────────────
@@ -269,8 +269,8 @@ def research_serp(
 
     messages = [{"role": "user", "content": _research_prompt(keyword, c, cat, prov)}]
     try:
-        text = openclaw.chat(cfg, messages)
-    except openclaw.OpenClawError:
+        text = llm.chat(cfg, messages, stage="research")
+    except llm.LLMError:
         return _fallback(keyword, c, cat, prov), True
 
     obj = _extract_json(text)

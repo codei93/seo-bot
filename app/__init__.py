@@ -8,7 +8,7 @@ app/db.py                Supabase client + CRUD helpers
 app/publish.py           Draft assembly, dedup, DB insert, cache revalidation
 app/clients/             External API clients
   __init__.py
-  openclaw.py            OpenClaw gateway agent client
+  llm.py                 Provider-agnostic LLM client (fallback chain per stage)
   unsplash.py            Unsplash cover-image lookup
 app/generation/          Article generation pipeline
   __init__.py

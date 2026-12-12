@@ -104,6 +104,10 @@ the `## Global` allow-list entries rather than one country's revenue authority.
 
 ### 1. Repair / install OpenClaw
 
+OpenClaw is the default provider and the only one that can run `web_search` for the
+research stage. If you only use other providers for writing, you still want it for
+research (see *LLM providers & fallback chain* below).
+
 The installed copy may be broken (missing `kysely`). Reinstall and verify:
 
 ```bash
@@ -175,6 +179,52 @@ Fill `.env`:
 | `OPENCLAW_GATEWAY_TOKEN` | the `gateway.auth.token` you set in step 3 |
 | `UNSPLASH_ACCESS_KEY` | https://unsplash.com/developers → your app → Access Key |
 | `FAQS_COLUMN_ENABLED` | `false` until the client repo ships the `faqs` column (see below) |
+
+---
+
+## LLM providers & fallback chain
+
+All model calls go through `app/clients/llm.py`, one client for every
+OpenAI-compatible backend (OpenClaw, DeepSeek, Gemini's OpenAI-compatible
+endpoint, OpenRouter, Groq, a local Ollama). Providers are configuration, not
+code. Each pipeline stage has its own ordered chain:
+
+| Stage | Needs | Default chain |
+| --- | --- | --- |
+| `research` | `web_search` — only providers marked search-capable (OpenClaw) are used | `openclaw` |
+| `write` | a plain completion — any provider | `openclaw` |
+
+**With no `LLM_*` variables set, behaviour is unchanged: OpenClaw only.** To cut
+cost, add a cheap provider and put it first in the write chain:
+
+```bash
+LLM_PROVIDERS=deepseek,openrouter
+LLM_DEEPSEEK_BASE_URL=https://api.deepseek.com
+LLM_DEEPSEEK_API_KEY=...
+LLM_DEEPSEEK_MODEL=deepseek-chat
+LLM_OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+LLM_OPENROUTER_API_KEY=...
+LLM_OPENROUTER_MODEL=<a :free model id>
+LLM_WRITE_CHAIN=deepseek,openrouter,openclaw   # OpenClaw last: heavy agent overhead
+```
+
+(See `.env.example` for every setting. Check each provider's current model names,
+rate limits and pricing before relying on them.)
+
+How a call behaves:
+
+- **Transient errors** (timeout, network error, HTTP 429/5xx, empty or malformed
+  reply) retry once on the same provider with backoff, honouring `Retry-After`.
+- **Permanent errors** (bad key, any other 4xx such as a token-limit 413) move
+  straight to the next provider.
+- If the whole chain fails, the error lists every provider and why. A failed
+  *research* stage degrades to the built-in template; a failed *write* stage
+  fails that article.
+- Token usage is tallied per provider and printed at the end of each run.
+
+Because OpenClaw is the only search-capable provider today, removing it from the
+research chain means research uses the template (no live SERP data) until the
+competitor-reading step replaces agent search.
 
 ---
 
@@ -266,7 +316,9 @@ resolution, JSON-draft parsing (incl. FAQs / TL;DR / cluster coercion + link
 stripping), SERP-research parsing and fallback, the reference loader, the keyword
 cluster, link building/validation, the row builder, and the three scope axes
 (`test_provider.py` — a provider-only post through the whole pipeline, plus the
-guarantee that such a post quotes no percentages):
+guarantee that such a post quotes no percentages), and the LLM provider chain
+(`test_llm.py` — config parsing, retry/backoff, fallback order, the
+search-capable rule for research):
 
 ```bash
 pytest

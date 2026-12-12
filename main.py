@@ -39,7 +39,7 @@ import sys
 
 from config import Config
 from app import db as db_mod
-from app.clients import unsplash
+from app.clients import llm, unsplash
 from app.generation import keywords, links as links_mod, research, writer
 from app.generation.references import default_refs
 from app.models import Category, Country, KeywordTarget, Provider
@@ -383,6 +383,7 @@ def main(argv: list[str]) -> int:
     """Run the bot. Returns a process exit code (0 = no errors)."""
     args = _parse_args(argv)
     cfg = Config.load()
+    llm.reset_usage()
 
     # A scope flag needs a keyword to attach to. --keyword itself needs at least
     # one scope: a country (the classic post) or a provider (a marketplace post
@@ -450,6 +451,9 @@ def main(argv: list[str]) -> int:
         errors += err
 
     print(f"\nDone. {errors} error(s).")
+    usage = llm.usage_summary()
+    if usage:
+        print(usage)
     return 1 if errors else 0
 
 

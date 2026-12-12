@@ -11,7 +11,7 @@ behaviours that are easy to regress:
    jurisdiction, so a cross-country post that stated one would be wrong
    everywhere else; the prompt must forbid it and supply no figures.
 
-No network: `openclaw.chat` is monkeypatched where a model call is needed.
+No network: `llm.chat` is monkeypatched where a model call is needed.
 """
 
 import json
@@ -269,7 +269,7 @@ def test_to_draft_rejects_empty_category_when_required():
 def test_generate_draft_provider_only(monkeypatch):
     """End-to-end (mocked model): a provider-only context yields a valid Draft."""
     monkeypatch.setattr(
-        writer.openclaw, "chat", lambda cfg, messages: f"```json\n{json.dumps(_DRAFT_OBJ)}\n```"
+        writer.llm, "chat", lambda cfg, messages, **kw: f"```json\n{json.dumps(_DRAFT_OBJ)}\n```"
     )
     ctx = ArticleContext(country=None, rate_lines=[], category_names=["Electronics"], provider=_ALI)
     draft = writer.generate_draft(
@@ -286,11 +286,11 @@ def test_generate_draft_provider_only_prompt_has_no_rates(monkeypatch):
     """The assembled prompt must carry no percentages for a cross-country post."""
     seen: dict = {}
 
-    def _capture(cfg, messages):
+    def _capture(cfg, messages, **kw):
         seen["prompt"] = messages[0]["content"]
         return f"```json\n{json.dumps(_DRAFT_OBJ)}\n```"
 
-    monkeypatch.setattr(writer.openclaw, "chat", _capture)
+    monkeypatch.setattr(writer.llm, "chat", _capture)
     ctx = ArticleContext(country=None, rate_lines=[], category_names=["Electronics"], provider=_ALI)
     writer.generate_draft(
         None, ctx, ["Electronics"],

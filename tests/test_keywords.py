@@ -3,7 +3,7 @@
 Covers the pure helpers (`normalize`, `missing_keywords`, `backfill_faqs`) and
 the end-to-end guarantee in `writer.generate_draft`: a model that keeps omitting
 a required phrase still yields a Draft containing every phrase, via the final
-FAQ backfill. No network — `openclaw.chat` is monkeypatched.
+FAQ backfill. No network — `llm.chat` is monkeypatched.
 """
 
 import json
@@ -160,7 +160,7 @@ def test_generate_draft_backfills_persistently_missing_keyword(monkeypatch):
     required = ("do you pay import tax", "does aliexpress pay customs")
 
     # The model always returns the same draft, which is missing the 2nd phrase.
-    monkeypatch.setattr(writer.openclaw, "chat", lambda cfg, messages: _model_output())
+    monkeypatch.setattr(writer.llm, "chat", lambda cfg, messages, **kw: _model_output())
 
     draft = writer.generate_draft(
         None, _ctx(), ["Electronics"],
@@ -179,7 +179,7 @@ def test_generate_draft_backfills_persistently_missing_keyword(monkeypatch):
 def test_generate_draft_no_backfill_when_model_complies(monkeypatch):
     """If the model includes every phrase, no FAQ is appended."""
     required = ("do you pay import tax",)
-    monkeypatch.setattr(writer.openclaw, "chat", lambda cfg, messages: _model_output())
+    monkeypatch.setattr(writer.llm, "chat", lambda cfg, messages, **kw: _model_output())
 
     draft = writer.generate_draft(
         None, _ctx(), ["Electronics"],

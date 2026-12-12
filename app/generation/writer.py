@@ -1,6 +1,6 @@
 """Runs the blog-writing agent and parses its richer JSON draft.
 
-Wraps prompt assembly (`prompts`), the agent call (`openclaw`), and the fragile
+Wraps prompt assembly (`prompts`), the model call (`llm`), and the fragile
 part — coaxing a clean, contract-valid object out of a weak model. The contract
 now carries `tldr`, `keyword_cluster`, and `faqs[]` on top of the original flat
 fields. Non-critical fields soft-degrade rather than binning an otherwise good
@@ -19,7 +19,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from config import Config
-from ..clients import openclaw
+from ..clients import llm
 from ..models import ArticleContext, Draft, LinkContext, ResearchResult
 from . import keywords as keywords_mod
 from . import links as links_mod
@@ -253,7 +253,7 @@ def generate_draft(
         is_final = attempt == attempts - 1
         # First pass demands the full 6 FAQs; retry passes soft-degrade.
         min_faqs = 6 if attempt == 0 else prompts.MIN_FAQS
-        text = openclaw.chat(cfg, messages)
+        text = llm.chat(cfg, messages, stage="write")
         try:
             return _to_draft(
                 extract_json(text),
