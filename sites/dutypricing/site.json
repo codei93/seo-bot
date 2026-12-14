@@ -14,12 +14,34 @@
   ],
   "links": {
     "home_anchor": "DutyPricing import duty calculator",
-    "blog": { "path": "/blog", "anchor": "import duty guides" },
+    "blog": {
+      "path": "/blog",
+      "anchor": "import duty guides"
+    },
     "post_path": "/blog/{slug}",
     "pages": {
-      "country": { "path": "/{key}", "anchor": "{name} import duty calculator" }
+      "country": {
+        "path": "/{key}",
+        "anchor": "{name} import duty calculator"
+      }
     }
   },
-  "api": { "url": "https://dutypricing.com/api/blog-posts" },
-  "data_source": "dutypricing-supabase"
+  "api": {
+    "url": "https://dutypricing.com/api/blog-posts"
+  },
+  "data_source": "dutypricing-supabase",
+  "vocab": {
+    "rate_noun": "tax rates",
+    "charge_names": [
+      "duty",
+      "VAT",
+      "excise",
+      "levy"
+    ],
+    "formula_name": "landed-cost formula",
+    "threshold_label": "De-minimis threshold",
+    "no_threshold_label": "no de-minimis relief",
+    "image_topic": "imports, customs, taxes, or trade",
+    "image_bad_example": "broad terms like 'electronics', or anything with a country name"
+  }
 }

@@ -182,3 +182,73 @@ def test_the_real_dutypricing_site_json_is_valid():
     assert site.cta == "the DutyPricing calculator"
     assert site.data_source == "dutypricing-supabase"
     assert site.references_dir.is_dir()
+
+
+# ── Vocab (per-site terminology) ─────────────────────────────────────────────
+
+
+def test_vocab_defaults_match_the_original_hardcoded_wording(tmp_path):
+    """A site with no vocab block gets the same words the prompt used to hard-code."""
+    _write(tmp_path)
+    v = load_site("acme", tmp_path).vocab
+    assert v.rate_noun == "tax rates"
+    assert v.charge_names == ("duty", "VAT", "excise", "levy")
+    assert v.charge_list == "duty, VAT, excise or levy"
+    assert v.formula_name == "landed-cost formula"
+    assert v.formula_adjective == "landed-cost"
+    assert v.threshold_label == "De-minimis threshold"
+    assert v.no_threshold_label == "no de-minimis relief"
+
+
+def test_vocab_is_fully_overridable(tmp_path):
+    _write(tmp_path, vocab={
+        "rate_noun": "levy schedule",
+        "charge_names": ["tariff", "GST"],
+        "formula_name": "all-in cost formula",
+        "threshold_label": "Exemption limit",
+        "no_threshold_label": "no exemption",
+        "image_topic": "shipping and freight",
+        "image_bad_example": "a single crate",
+    })
+    v = load_site("acme", tmp_path).vocab
+    assert v.rate_noun == "levy schedule"
+    assert v.charge_names == ("tariff", "GST")
+    assert v.charge_list == "tariff or GST"
+    assert v.formula_name == "all-in cost formula"
+    assert v.formula_adjective == "all-in cost"
+    assert v.threshold_label == "Exemption limit"
+    assert v.image_topic == "shipping and freight"
+
+
+def test_vocab_partial_override_keeps_other_defaults(tmp_path):
+    _write(tmp_path, vocab={"rate_noun": "fee schedule"})
+    v = load_site("acme", tmp_path).vocab
+    assert v.rate_noun == "fee schedule"
+    assert v.formula_name == "landed-cost formula"   # untouched default
+
+
+def test_vocab_must_be_an_object(tmp_path):
+    _write(tmp_path, vocab="nope")
+    with pytest.raises(SiteError, match="vocab must be an object"):
+        load_site("acme", tmp_path)
+
+
+def test_vocab_charge_names_must_be_a_list_of_strings(tmp_path):
+    _write(tmp_path, vocab={"charge_names": "duty"})
+    with pytest.raises(SiteError, match="charge_names must be a list"):
+        load_site("acme", tmp_path)
+
+
+def test_charge_list_formats_one_two_and_many():
+    from app.sites import Vocab
+    assert Vocab(charge_names=()).charge_list == "any"
+    assert Vocab(charge_names=("duty",)).charge_list == "duty"
+    assert Vocab(charge_names=("duty", "VAT")).charge_list == "duty or VAT"
+    assert Vocab(charge_names=("a", "b", "c")).charge_list == "a, b or c"
+
+
+def test_real_dutypricing_site_sets_vocab_explicitly():
+    """Everything about this site's voice lives in its own folder, not in code."""
+    site = load_site("dutypricing")
+    assert site.vocab.rate_noun == "tax rates"
+    assert site.vocab.charge_names == ("duty", "VAT", "excise", "levy")

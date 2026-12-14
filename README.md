@@ -32,7 +32,7 @@ sites/<id>/references/    voice, banned words, stories, trusted source links
 
 | Piece | What it is | Docs |
 | --- | --- | --- |
-| `site.json` | Identity and layout: brand name, the writer's intro, link patterns, cover-image fallbacks, API URL. Secrets are **not** here. | `app/sites.py` |
+| `site.json` | Everything about the site's voice and shape: brand name, the writer's intro, topic scope, link patterns, cover-image fallbacks, API URL, and its own terminology for rates/charges/the worked-example formula (`vocab` — see `app/sites.py`'s `Vocab`). Secrets are **not** here. | `app/sites.py` |
 | `data.json` | The one uniform way every site gives the bot its facts. Anything not in here is not a fact the bot may state. | [`_docs/site-data.md`](_docs/site-data.md) |
 | API endpoint | The one thing a site must build: accept a post, save it as a draft. | [`_docs/site-api.md`](_docs/site-api.md) |
 

@@ -7,7 +7,7 @@ make_site`). Nothing here touches the real `sites/` folder or the network.
 from pathlib import Path
 
 from app.facts import SiteData, parse_data
-from app.sites import PageLink, Site
+from app.sites import PageLink, Site, Vocab
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -37,6 +37,7 @@ def make_site(**overrides) -> Site:
         pages={"country": PageLink(path="/{key}", anchor="{name} import duty calculator")},
         api_url="https://dutypricing.test/api/blog-posts",
         data_source="",
+        vocab=Vocab(),
         dir=FIXTURES,
     )
     fields.update(overrides)

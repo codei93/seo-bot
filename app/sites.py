@@ -34,6 +34,41 @@ class SiteError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class Vocab:
+    """This site's own words for its facts, read straight into the prompt.
+
+    Every field here is a literal the write prompt used to hard-code (as
+    DutyPricing's words) and now reads from `site.json`'s ``vocab`` object. A
+    site that never sets ``vocab`` gets these same defaults, so an existing
+    DutyPricing-shaped site keeps working unconfigured; DutyPricing's own
+    `site.json` sets them explicitly so nothing about its voice is implicit.
+    """
+
+    rate_noun: str = "tax rates"
+    charge_names: tuple[str, ...] = ("duty", "VAT", "excise", "levy")
+    formula_name: str = "landed-cost formula"
+    threshold_label: str = "De-minimis threshold"
+    no_threshold_label: str = "no de-minimis relief"
+    image_topic: str = "imports, customs, taxes, or trade"
+    image_bad_example: str = "broad terms like 'electronics', or anything with a country name"
+
+    @property
+    def formula_adjective(self) -> str:
+        """``"landed-cost"`` from ``"landed-cost formula"`` — all but the last word."""
+        parts = self.formula_name.split(" ")
+        return " ".join(parts[:-1]) if len(parts) > 1 else self.formula_name
+
+    @property
+    def charge_list(self) -> str:
+        """``"duty, VAT, excise or levy"`` — the charges named as one English list."""
+        if not self.charge_names:
+            return "any"
+        if len(self.charge_names) == 1:
+            return self.charge_names[0]
+        return ", ".join(self.charge_names[:-1]) + f" or {self.charge_names[-1]}"
+
+
+@dataclass(frozen=True)
 class PageLink:
     """A page on the site tied to one scope axis (e.g. a country page).
 
@@ -48,7 +83,15 @@ class PageLink:
 
 @dataclass(frozen=True)
 class Site:
-    """Resolved settings for one site. Built by `load_site`."""
+    """Resolved settings for one site. Built by `load_site`.
+
+    Every word the write prompt uses that names this site's own terms — what a
+    "rate" is called, which charges apply, what the no-rate-data worked example
+    is called, how its de-minimis line reads, what the cover-image brief looks
+    like — lives here (`vocab` below), not in `app/generation/prompts.py`. That
+    module only has the sentence *shapes*; the words that fill them are the
+    site's own, read from `sites/<id>/site.json`.
+    """
 
     id: str
     name: str
@@ -65,6 +108,7 @@ class Site:
     pages: Mapping[str, PageLink]
     api_url: str             # may be empty when supplied through <ID>_API_URL
     data_source: str         # exporter name, or "" when data.json is maintained by hand
+    vocab: "Vocab"
     dir: Path
 
     # ── Paths ────────────────────────────────────────────────────────────────
@@ -226,5 +270,29 @@ def _parse_site(raw: dict, folder: Path) -> Site:
         pages=pages,
         api_url=_text(api, "url").rstrip("/"),
         data_source=_text(raw, "data_source"),
+        vocab=_parse_vocab(raw.get("vocab"), path),
         dir=folder,
+    )
+
+
+def _parse_vocab(raw: object, path: Path) -> Vocab:
+    """Build a `Vocab`, keeping the dataclass defaults for any field not set."""
+    if raw is None:
+        return Vocab()
+    if not isinstance(raw, dict):
+        raise SiteError(f"{path}: vocab must be an object.")
+    defaults = Vocab()
+    charges = raw.get("charge_names")
+    if charges is not None and (
+        not isinstance(charges, list) or not all(isinstance(c, str) and c.strip() for c in charges)
+    ):
+        raise SiteError(f"{path}: vocab.charge_names must be a list of non-empty strings.")
+    return Vocab(
+        rate_noun=_text(raw, "rate_noun") or defaults.rate_noun,
+        charge_names=tuple(c.strip() for c in charges) if charges else defaults.charge_names,
+        formula_name=_text(raw, "formula_name") or defaults.formula_name,
+        threshold_label=_text(raw, "threshold_label") or defaults.threshold_label,
+        no_threshold_label=_text(raw, "no_threshold_label") or defaults.no_threshold_label,
+        image_topic=_text(raw, "image_topic") or defaults.image_topic,
+        image_bad_example=_text(raw, "image_bad_example") or defaults.image_bad_example,
     )

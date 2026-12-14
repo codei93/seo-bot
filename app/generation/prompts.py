@@ -37,6 +37,13 @@ from .references import Refs
 # `tldr` and `faqs` are the new hard-required fields. `keyword_cluster` is soft
 # (validated separately in `writer`, with a fallback) so it isn't listed here.
 # `category` is required only on a category-scoped post — see `writer._to_draft`.
+def _emphasize_last(phrase: str) -> str:
+    """Upper-case only the last word of *phrase* (``"landed-cost formula"`` ->
+    ``"landed-cost FORMULA"``), the house style for stressing one word in prose."""
+    parts = phrase.rsplit(" ", 1)
+    return phrase.upper() if len(parts) == 1 else f"{parts[0]} {parts[1].upper()}"
+
+
 REQUIRED_KEYS = ("title", "meta_description", "content", "category", "image_query", "tldr", "faqs")
 
 # Minimum FAQs to accept after the soft-degrade retry (brief target is 6–8).
@@ -98,6 +105,10 @@ def system_prompt(
     tells = refs.ai_tells()
     humour = refs.humour_rules()
     facts = refs.brand_facts()
+    image_good_examples = (
+        ", ".join(f"'{q}'" for q in site.image_fallbacks[:3])
+        or "'a real scene tied to the keyword's product'"
+    )
 
     # The scope line replaces the old "one category into ONE country" rule, which
     # would contradict the instruction on a provider-wide or all-country post.
@@ -151,19 +162,20 @@ def system_prompt(
     # With no target country there is no authoritative percentage to quote: a rate
     # is only true for one jurisdiction. Ground the piece in the formula instead —
     # this is the guardrail that stops a cross-country post inventing "typical" rates.
+    v = site.vocab
     if country_scoped:
         grounding = (
-            "- You will be given the REAL tax rates for the target country from "
+            f"- You will be given the REAL {v.rate_noun} for the target country from "
             f"{site.name}'s database. Quote those exact percentages. Never invent or "
             '"remember" different rates.'
         )
     else:
         grounding = (
             "- This article covers more than one country, so NO specific percentages "
-            "are provided and you must NOT state any. Do not write a duty, VAT, "
-            "excise or levy percentage for any country, and do not describe a rate as "
+            f"are provided and you must NOT state any. Do not write a {v.charge_list} "
+            "percentage for any country, and do not describe a rate as "
             '"typical" or "usually around" a figure.\n'
-            "- Explain the landed-cost FORMULA and the order the charges apply in, "
+            f"- Explain the {_emphasize_last(v.formula_name)} and the order the charges apply in, "
             f"and tell the reader to use {site.cta} for the exact "
             "figure for their country and order.\n"
             "- Your worked example must use clearly hypothetical placeholder rates, "
@@ -213,14 +225,14 @@ OUTPUT — respond with a JSON object in a ```json fenced block:
   "meta_description": "Compelling SEO meta description, 140-160 chars",
   "category": {category_instruction},
   "image_query": "Short Unsplash search (2-4 words) of a real visual scene related to \
-imports, customs, taxes, or trade. Tie it to the keyword's product context. \
-Good: 'customs inspection cargo', 'port container terminal', 'import tax documents'. \
-Bad: broad terms like 'electronics', or anything with a country name.",
+{site.vocab.image_topic}. Tie it to the keyword's product context. \
+Good: {image_good_examples}. \
+Bad: {site.vocab.image_bad_example}.",
   "tldr": "A 2-4 sentence direct answer that reads well on its own. Must include the target keyword naturally in the first sentence.",
   "keyword_cluster": [<the 4-6 related search phrases you are targeting, as strings>],
   "faqs": [<6-8 objects, each {{"question": "...", "answer": "2-4 sentence answer"}}>],
   "content": "The full article body in Markdown. Use ## headings, short paragraphs \
-separated by blank lines, and a worked landed-cost example. {example_rule} \
+separated by blank lines, and a worked {site.vocab.formula_adjective} example. {example_rule} \
 KEYWORD CONSISTENCY: the first sentence or first paragraph MUST contain the exact title string."
 }}
 Do not add commentary before or after the JSON block."""
@@ -258,9 +270,10 @@ def user_prompt(
     invent one. *all_countries* is used in place of a single country to tell a
     cross-country post which markets it is speaking to.
     """
+    v = site.vocab
     rates_block = "\n".join(rate_lines) if rate_lines else "(no category rates on file)"
     de_minimis = (
-        f"${de_minimis_usd:.0f} USD" if de_minimis_usd > 0 else "no de-minimis relief"
+        f"${de_minimis_usd:.0f} USD" if de_minimis_usd > 0 else v.no_threshold_label
     )
 
     # Build the target block from the axes that are actually set, so no line is
@@ -273,7 +286,7 @@ def user_prompt(
     if country:
         target_lines.append(f"Target country: {country}")
         target_lines.append(f"Local currency: {currency}")
-        target_lines.append(f"De-minimis threshold: {de_minimis}")
+        target_lines.append(f"{v.threshold_label}: {de_minimis}")
     else:
         target_lines.append(
             f"Target country: none — this post applies to every market {site.name} "
@@ -289,7 +302,7 @@ def user_prompt(
     # say so explicitly — an empty rates block otherwise invites invention.
     if country:
         rates_section = (
-            f"REAL tax rates from the {site.name} database (quote these exactly):\n"
+            f"REAL {v.rate_noun} from the {site.name} database (quote these exactly):\n"
             f"{rates_block}"
         )
         example_step = (
@@ -298,10 +311,10 @@ def user_prompt(
         )
     else:
         rates_section = (
-            "TAX RATES: none supplied, because this post is not about one country. "
-            "Do NOT state any duty, VAT, excise or levy percentage for any country, "
-            "and do not call a figure typical or approximate. Explain the landed-cost "
-            "formula and the order charges apply in, then point the reader at "
+            f"{v.rate_noun.upper()}: none supplied, because this post is not about one "
+            f"country. Do NOT state any {v.charge_list} percentage for any country, "
+            f"and do not call a figure typical or approximate. Explain the {v.formula_name} "
+            f"and the order charges apply in, then point the reader at "
             f"{site.cta} for their own country and order."
         )
         example_step = (
