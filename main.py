@@ -24,6 +24,14 @@ Posts always arrive as drafts: the payload has no publish flag, and the site's
 endpoint saves them unpublished for review. ``--dry-run`` runs everything except
 the final request.
 
+**Before any generation work starts for a keyword**, the bot checks the site's
+keyword ledger (`sites/<id>/keywords.csv`, see `app/ledger.py`): if the keyword
+or any of its secondary keywords was already used on this site — as a primary
+OR a secondary keyword of a past post — the target is rejected with no cluster,
+no research, no model call, and nothing sent. A keyword is recorded as used
+only once the site confirms the post was saved, so a rejected, failed, or
+dry-run attempt never blocks a later retry.
+
 Refresh a site's facts with ``python -m app.export_data --site <id>``.
 """
 
@@ -36,6 +44,7 @@ from config import Config
 from app.clients import llm, unsplash
 from app.facts import DataError, SiteData, load_data
 from app.generation import keywords, links as links_mod, research, writer
+from app.ledger import KeywordLedger, LedgerError, load_ledger
 from app.generation.references import refs_for
 from app.models import Category, Country, KeywordTarget, Provider
 from app.publish import publish_draft
@@ -185,6 +194,7 @@ def _generate_for_target(
     cfg: Config,
     site: Site,
     data: SiteData,
+    ledger: KeywordLedger,
     target: KeywordTarget,
     categories: list[Category],
     category_names: list[str],
@@ -193,13 +203,23 @@ def _generate_for_target(
 ) -> int:
     """Generate and send one article for *target*. Returns 1 on error, 0 on success.
 
-    Pipeline (6 stages, traced via `_stage`):
-    cluster → links → research → write → cover → publish.
+    The keyword-ledger check runs FIRST, before anything else: no cluster, no
+    links, no model call, nothing sent, if the keyword or any secondary keyword
+    was already used on this site. Only once past that does the pipeline run
+    (6 stages, traced via `_stage`): cluster → links → research → write → cover
+    → publish.
 
     *target* may name any combination of country, category, and provider.
     *all_country_names* is the full country list, handed to the writer so a post
     with no target country still knows which markets it addresses.
     """
+    conflicts = ledger.conflicts(target.keyword, target.secondary_keywords)
+    if conflicts:
+        print(f"→ {target.keyword!r} — REJECTED, not generating")
+        for c in conflicts:
+            print(f"  ✗ {c}")
+        return 1
+
     ctx = keywords.build_context(target.country, categories, data, provider=target.provider)
     # Rates are only required for a country-scoped post: that's the case whose
     # whole value is quoting real percentages. A provider-only or all-country post
@@ -318,6 +338,8 @@ def _generate_for_target(
         pub_detail += f" — {result.detail}"
     if result.url:
         pub_detail += f" → {result.url}"
+    if result.status == "created" and not dry_run:
+        ledger.record(target.keyword, target.secondary_keywords, result.url)
     # Report keyword usage: the primary keyword plus the secondary cluster
     # (custom or auto-generated), counting how many actually appear in the body.
     secondary = [c for c in cluster if keywords.normalize(c) != keywords.normalize(target.keyword)]
@@ -399,6 +421,12 @@ def main(argv: list[str]) -> int:
     # markets the site covers instead of inventing a scope.
     all_country_names = tuple(c.name for c in countries)
 
+    try:
+        ledger = load_ledger(site.keywords_path)
+    except LedgerError as err:
+        print(f"Error: {err}")
+        return 1
+
     targets = _build_cli_targets(args, countries, providers)
     if not targets:
         print("No valid keywords to generate. Exiting.")
@@ -415,7 +443,7 @@ def main(argv: list[str]) -> int:
     errors = 0
     for target in targets:
         err = _generate_for_target(
-            cfg, site, data, target, categories, category_names, args.dry_run,
+            cfg, site, data, ledger, target, categories, category_names, args.dry_run,
             all_country_names=all_country_names,
         )
         errors += err

@@ -28,6 +28,7 @@ Each site is a folder:
 sites/<id>/site.json      name, intro, voice scope, link layout, API endpoint
 sites/<id>/data.json      the site's facts: axes, quotable facts, published posts
 sites/<id>/references/    voice, banned words, stories, trusted source links
+sites/<id>/keywords.csv   every keyword (primary + secondary) ever used — built by the bot
 ```
 
 | Piece | What it is | Docs |
@@ -35,6 +36,7 @@ sites/<id>/references/    voice, banned words, stories, trusted source links
 | `site.json` | Everything about the site's voice and shape: brand name, the writer's intro, topic scope, link patterns, cover-image fallbacks, API URL, and its own terminology for rates/charges/the worked-example formula (`vocab` — see `app/sites.py`'s `Vocab`). Secrets are **not** here. | `app/sites.py` |
 | `data.json` | The one uniform way every site gives the bot its facts. Anything not in here is not a fact the bot may state. | [`_docs/site-data.md`](_docs/site-data.md) |
 | API endpoint | The one thing a site must build: accept a post, save it as a draft. | [`_docs/site-api.md`](_docs/site-api.md) |
+| `keywords.csv` | The site's keyword ledger — checked **before anything else** for every run. Not something you write; the bot appends to it after each confirmed publish. | `app/ledger.py` |
 
 The API token comes from the environment as `<SITE_ID>_API_TOKEN` (for
 DutyPricing: `DUTYPRICING_API_TOKEN`); `<SITE_ID>_API_URL` overrides the endpoint
@@ -74,7 +76,13 @@ Its worked example uses clearly-labelled hypothetical rates.
 load the site     sites/<id>/site.json  +  sites/<id>/data.json
                   (a warning is printed if data.json is over 30 days old)
 
-per keyword target (6-stage pipeline, printed live):
+per keyword target:
+  [0] ledger check   REJECT immediately — no cluster, no research, no model
+                      call, nothing sent — if the keyword or any secondary
+                      keyword was already used on this site, as EITHER a
+                      primary or a secondary keyword of a past post.
+
+Past that gate, the 6-stage pipeline (printed live):
   [1] cluster       build_cluster or custom secondary   → 4-6 phrases
   [2] links         build_links     → 3-5 internal (site pages + its published
                                        posts from data.json) + 2-3 external
@@ -128,6 +136,16 @@ than one country's revenue authority.
 **Drafts only.** The payload has no publish flag and the endpoint must save the
 post unpublished, so a bug in the bot can never put a post live. Publishing
 happens on the site, after review.
+
+**No keyword is ever written twice, in either role.** `sites/<id>/keywords.csv`
+is one flat table — one row per keyword, tagged `primary` or `secondary` — not
+a packed list buried inside each primary keyword's row. That shape is what
+makes the check both correct and cheap: a new primary keyword is rejected if
+it collides with *any* past keyword, whether that keyword was itself used as a
+primary or as a secondary, and the same rule applies to a new secondary
+keyword. A keyword is only ever marked used once the site's API has confirmed
+the post was actually saved — a rejected draft, a failed send, or a dry-run
+never blocks a later retry.
 
 ---
 
@@ -259,6 +277,23 @@ competitor-reading step replaces agent search.
 
 ---
 
+## Keyword ledger
+
+Nothing is generated or sent until the keyword gate passes. If `--keyword
+"Kenya electronics duty"` (or any of its `--secondary-keywords`) is already in
+`sites/<id>/keywords.csv`, the target is rejected with a message naming exactly
+what it collided with and whether that was a primary or secondary keyword of a
+past post:
+
+```
+→ 'Kenya electronics duty' — REJECTED, not generating
+  ✗ 'Kenya electronics duty' was already used as a published post's primary keyword on 2026-12-01 (https://dutypricing.com/en/blog/kenya-electronics-duty)
+```
+
+The file is append-only and the bot writes it; you don't need to maintain it
+by hand, though you can inspect it (it's a plain CSV) to see what's already
+been covered for a site.
+
 ## Adding a site
 
 1. Create `sites/<id>/site.json` (copy `sites/dutypricing/site.json`; `id` must
@@ -327,8 +362,9 @@ is reported as a skip, not an error.
 
 > **Changed in this version:** the Supabase keyword queue (`seo_keywords`, "DB
 > mode") and the `--publish` flag are gone. Keywords now come from you on the
-> command line, and posts always arrive as drafts. A per-site record of used
-> keywords is planned to prevent repeats.
+> command line, posts always arrive as drafts, and every keyword (primary and
+> secondary) is checked against the site's own ledger before anything runs —
+> see *Keyword ledger* above.
 
 ---
 
@@ -346,8 +382,13 @@ the LLM provider chain (`test_llm.py`), and the site layer:
   proves the exported file yields the same rate lines as the old database path.
 - `test_publish_api.py` — the wire contract with a site's endpoint: headers, body,
   and how every response code is handled.
-- `test_main_flow.py` — the whole pipeline for a second, made-up site, proving
-  nothing is hardwired to DutyPricing.
+- `test_ledger.py` — the keyword ledger: conflict detection across primary and
+  secondary keywords, persistence, and malformed-file errors.
+- `test_main_flow.py` — the whole pipeline for a second, made-up site (proving
+  nothing is hardwired to DutyPricing), plus the ledger gate end to end: a
+  reused keyword is rejected before any model call, a successful publish is
+  recorded and blocks an immediate retry, and a failed or dry-run attempt
+  never blocks one.
 
 ```bash
 pytest

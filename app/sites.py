@@ -121,6 +121,11 @@ class Site:
     def data_path(self) -> Path:
         return self.dir / "data.json"
 
+    @property
+    def keywords_path(self) -> Path:
+        """This site's keyword ledger — every keyword it has ever published under."""
+        return self.dir / "keywords.csv"
+
     # ── URLs ─────────────────────────────────────────────────────────────────
 
     def post_url(self, slug: str) -> str:

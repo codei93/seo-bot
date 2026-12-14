@@ -190,3 +190,83 @@ def test_stale_data_prints_a_warning_but_still_runs(run, tmp_path, capsys):
     path.write_text(json.dumps(raw))
     assert main_mod.main(_ARGS) == 0
     assert "days old" in capsys.readouterr().out
+
+
+# ── Keyword ledger: must run before any generation work ──────────────────────
+
+
+def test_already_used_keyword_is_rejected_before_any_model_call(run, tmp_path, capsys):
+    (tmp_path / "sites" / "acme" / "keywords.csv").write_text(
+        "keyword,kind,primary_keyword,post_url,published_at\n"
+        "kenya electronics duty,primary,,https://acme.test/blog/x,2026-12-01\n"
+    )
+    assert main_mod.main(_ARGS) == 1
+    out = capsys.readouterr().out
+    assert "REJECTED" in out and "already used as a published post's primary keyword" in out
+    assert run["llm_calls"] == 0 and run["posts"] == []
+
+
+def test_secondary_keyword_collision_also_rejects_with_no_generation(run, tmp_path, capsys):
+    (tmp_path / "sites" / "acme" / "keywords.csv").write_text(
+        "keyword,kind,primary_keyword,post_url,published_at\n"
+        "some other post,primary,,https://acme.test/blog/y,2026-12-01\n"
+        "kenya electronics duty,secondary,some other post,https://acme.test/blog/y,2026-12-01\n"
+    )
+    assert main_mod.main(_ARGS) == 1
+    out = capsys.readouterr().out
+    assert "secondary keyword of 'some other post'" in out
+    assert run["llm_calls"] == 0
+
+
+def test_successful_publish_is_recorded_then_blocks_a_retry(run, tmp_path):
+    path = tmp_path / "sites" / "acme" / "keywords.csv"
+    assert not path.exists()
+
+    assert main_mod.main(_ARGS) == 0
+    assert path.is_file()
+    rows = path.read_text().splitlines()
+    assert rows[0] == "keyword,kind,primary_keyword,post_url,published_at"
+    assert any(r.startswith("Kenya electronics duty,primary,") for r in rows)
+
+    run["llm_calls"] = 0
+    assert main_mod.main(_ARGS) == 1  # same keyword again, same run-process
+    assert run["llm_calls"] == 0
+
+
+def test_dry_run_never_records_so_it_never_blocks_a_real_run(run):
+    assert main_mod.main([*_ARGS, "--dry-run"]) == 0
+    assert main_mod.main(_ARGS) == 0  # real run after a dry-run: not blocked
+
+
+def test_a_rejected_publish_is_not_recorded_and_can_be_retried(run, monkeypatch):
+    class _Bad:
+        status_code = 422
+        text = "bad"
+        headers: dict = {}
+
+        def json(self):
+            return {}
+
+    monkeypatch.setattr(publish_mod.requests, "post", lambda *a, **k: _Bad())
+    assert main_mod.main(_ARGS) == 1  # publish fails
+
+    monkeypatch.setattr(publish_mod.requests, "post", lambda url, json=None, headers=None, timeout=None: _Resp())
+    assert main_mod.main(_ARGS) == 0  # not blocked by the earlier failed attempt
+
+
+def test_two_keywords_in_one_run_with_overlapping_secondary_conflict_in_run(run):
+    """The second target must see the first's keywords without re-reading the file."""
+    args = [
+        "--keyword", "Kenya electronics duty", "--country", "KE", "--category", "electronics",
+        "--secondary-keywords", "electronics vat kenya",
+        "--keyword", "electronics vat kenya", "--country", "KE", "--category", "electronics",
+    ]
+    assert main_mod.main(args) == 1  # overall: one succeeds, one is rejected
+    assert len(run["posts"]) == 1    # only the first target was actually sent
+
+
+def test_malformed_ledger_file_is_a_clear_error(run, tmp_path, capsys):
+    (tmp_path / "sites" / "acme" / "keywords.csv").write_text("not,the,right,columns\na,b,c,d\n")
+    assert main_mod.main(_ARGS) == 1
+    assert "missing column" in capsys.readouterr().out
+    assert run["llm_calls"] == 0
