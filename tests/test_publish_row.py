@@ -1,12 +1,14 @@
-"""Offline tests for build_row: TL;DR folding + faqs always written.
+"""Offline tests for the API payload: TL;DR folding + faqs always sent.
 
 The base slug/read-time/category tests live in test_slug.py; these cover the
 fields added by the brief-pipeline upgrade.
 """
 
 from app.models import Category, Country, Draft
-from app.publish import _compose_body, build_row
+from app.publish import _compose_body, build_payload
+from helpers import make_site
 
+_SITE = make_site()
 _COUNTRY = Country(id="c-uuid", name="Kenya", code="KE", currency_code="KES", de_minimis_usd=0)
 _CAT = Category(id="cat-elec", name="Electronics", slug="electronics")
 _FAQS = ({"question": "Q1?", "answer": "A1."}, {"question": "Q2?", "answer": "A2."})
@@ -68,19 +70,31 @@ def test_compose_body_skips_when_no_tldr():
     assert _compose_body(draft) == "Just a body."
 
 
-def test_build_row_writes_faqs():
-    row = build_row(_DRAFT, _COUNTRY, _CAT, None, "DutyBridge")
-    assert row["faqs"] == [
+def _payload(draft):
+    return build_payload(
+        draft, _SITE, country=_COUNTRY, category=_CAT, provider=None,
+        cover_url=None, keyword="kw",
+    )
+
+
+def test_payload_sends_faqs():
+    assert _payload(_DRAFT)["faqs"] == [
         {"question": "Q1?", "answer": "A1."},
         {"question": "Q2?", "answer": "A2."},
     ]
 
 
-def test_build_row_faqs_null_when_empty():
-    """Empty faqs tuple → column set to None (not an empty list)."""
+def test_payload_faqs_empty_list_when_none():
+    """No faqs → an empty list (never null), so the endpoint can always iterate."""
     draft = Draft(
         title="t", meta_description="m", content="Body.",
         category="Electronics", image_query="q", faqs=(),
     )
-    row = build_row(draft, _COUNTRY, _CAT, None, "DutyBridge")
-    assert row["faqs"] is None
+    assert _payload(draft)["faqs"] == []
+
+
+def test_payload_carries_both_the_folded_body_and_the_separate_tldr():
+    """Sites that don't render the blockquote can still use the raw tldr."""
+    payload = _payload(_DRAFT)
+    assert payload["content"].startswith("> **Quick answer:**")
+    assert payload["tldr"] == "Electronics imports attract duty plus VAT."

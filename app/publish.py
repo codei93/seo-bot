@@ -1,40 +1,44 @@
-"""Assembles and inserts a draft blog post.
+"""Assembles a draft post and sends it to the site's API endpoint.
 
-Turns a validated `Draft` into a `blog_posts` row, resolving the UUID foreign
-keys (`country_id`, `category_id`, `provider_id`), computing read time, deduping
-by slug, and forcing the post to land as a *draft* — `is_published = false`,
-`published_at = None` — so a human reviews it before it goes live.
+The bot no longer writes to any site's database. It POSTs one JSON payload to
+the site's own endpoint (see `_docs/site-api.md`) and the site decides how to
+store it: DutyPricing maps the scope keys to its rows and inserts into
+`blog_posts`, another site might call WordPress. Either way the contract is the
+same, and **the post always lands as a draft** — the payload has no "publish"
+field, and the endpoint must save it unpublished for a human to review.
 
-All three FKs are nullable: a post may be scoped by any combination of country,
-category, and provider, but at least one must be set or it is rejected.
+Before anything is sent, the draft passes the same checks as before:
 
-After a successful insert the function also calls the Next.js revalidation
-endpoint so the public site's `unstable_cache` (1-hour TTL) is busted
-immediately instead of waiting for the next cache expiry.
+- A draft whose category doesn't resolve to a real category is rejected —
+  except on a post that was never category-scoped, where an empty category is
+  the contract being met (see `publish_draft`'s `category_expected`).
+- A post with no country, category or provider is rejected: it would be filed
+  under nothing and be unreachable by any filter on the site.
 
-The post-filter here is the belt-and-suspenders half of niche enforcement: a
-draft whose category doesn't resolve to a real `categories` row is rejected —
-except on a post that was never category-scoped, where an empty category is the
-contract being met (see `publish_draft`'s `category_expected`).
+The endpoint answers 201 (created, with the post's `url`), 409 (a post with that
+slug already exists — reported as a skip, not an error), 401/403 (bad token),
+or an error. Transient failures (network, 429, 5xx) are retried; permanent ones
+are not.
 """
 
 from __future__ import annotations
 
+import hashlib
+import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import requests
 from slugify import slugify
 
-from . import db as db_mod
+from .generation.keywords import normalize
 from .models import Category, Country, Draft, Provider
-
-# Type-only: the supabase Client is only used in annotations here.
-if TYPE_CHECKING:
-    from supabase import Client
+from .sites import Site
 
 # Average adult reading speed; used to estimate read_time_mins from word count.
 _WORDS_PER_MINUTE = 200
+
+# Per-request timeout for the site's API, in seconds.
+_API_TIMEOUT = 60
 
 
 @dataclass(frozen=True)
@@ -42,8 +46,9 @@ class PublishResult:
     """Outcome of attempting to publish one draft."""
 
     slug: str
-    status: str  # "created" | "skipped-duplicate" | "rejected"
+    status: str  # "created" | "skipped-duplicate" | "rejected" | "failed"
     detail: str = ""
+    url: str = ""
 
 
 def _read_time(content: str) -> int:
@@ -55,9 +60,10 @@ def _read_time(content: str) -> int:
 def _compose_body(draft: Draft) -> str:
     """Prepend the TL;DR as a leading blockquote so it renders with no client change.
 
-    `tldr` has no DB column; folding it into `content` as a `> **Quick answer:**`
-    block keeps the cross-repo surface to exactly one new column (`faqs`). If the
-    body already opens with the TL;DR (some models echo it), don't double it.
+    Folding the TL;DR into `content` as a `> **Quick answer:**` block means a site
+    needs no extra field to show it (the separate `tldr` is also sent for sites
+    that would rather render it themselves). If the body already opens with the
+    TL;DR (some models echo it), don't double it.
 
     If the target keyword (``draft.title``) is absent from the tldr it is
     prepended to the first sentence so the quick answer always leads with the
@@ -78,8 +84,8 @@ def _compose_body(draft: Draft) -> str:
 def _resolve_category(draft_category: str, categories: list[Category]) -> Category | None:
     """Match the model's category string to a real category (case-insensitive).
 
-    Returns None when the model invented a category we don't carry — the signal
-    `publish_draft` uses to reject an off-niche draft.
+    Returns None when the model invented a category the site doesn't carry — the
+    signal `publish_draft` uses to reject an off-niche draft.
     """
     target = draft_category.strip().casefold()
     for c in categories:
@@ -88,105 +94,88 @@ def _resolve_category(draft_category: str, categories: list[Category]) -> Catego
     return None
 
 
-def build_row(
-    draft: Draft, country: Country | None, category: Category | None, cover_url: str | None, author: str,
-    publish: bool = False, provider: Provider | None = None,
-) -> dict:
-    """Assemble the `blog_posts` insert payload for a draft.
+def idempotency_key(site_id: str, keyword: str) -> str:
+    """Stable key for "this keyword on this site", sent as ``Idempotency-Key``.
 
-    When *publish* is ``True`` the post is set live immediately via
-    ``is_published = True`` / ``published_at = now``.  Otherwise it lands as a
-    draft (``is_published = False`` / ``published_at = None``).
-
-    The TL;DR is folded into the body (`_compose_body`). The structured `faqs`
-    column is always written from the draft's faqs tuple.
-
-    All three scope FKs are nullable, so *country*, *category*, and *provider*
-    are each written as null when absent — a provider-only post carries only
-    `provider_id`.
-
-    Omits `id` and `updated_at` so Postgres fills its defaults.  Pure (no
-    I/O) for easy review.
+    Normalised so "Kenya Import Duty" and " kenya  import duty " are the same
+    request. An endpoint may use it to make a retried POST harmless; the slug
+    uniqueness check is the fallback for endpoints that don't.
     """
-    from datetime import datetime, timezone
+    digest = hashlib.sha256(f"{site_id}\n{normalize(keyword)}".encode("utf-8"))
+    return digest.hexdigest()[:32]
+
+
+def build_payload(
+    draft: Draft,
+    site: Site,
+    *,
+    country: Country | None,
+    category: Category | None,
+    provider: Provider | None,
+    cover_url: str | None,
+    keyword: str,
+    secondary_keywords: tuple[str, ...] = (),
+) -> dict:
+    """Assemble the JSON body sent to the site's endpoint. Pure (no I/O).
+
+    `scope` carries only the axes the post is actually about, as entity keys
+    (the same keys as the site's `data.json`); the endpoint maps them to its own
+    records. There is deliberately no publish flag — posts always arrive as
+    drafts.
+    """
     body = _compose_body(draft)
-    row = {
+    scope: dict[str, str] = {}
+    if country is not None:
+        scope["country"] = country.id
+    if category is not None:
+        scope["category"] = category.id
+    if provider is not None:
+        scope["provider"] = provider.id
+
+    return {
         "title": draft.title,
         "slug": slugify(draft.title),
         "content": body,
         "meta_description": draft.meta_description or None,
+        "tldr": draft.tldr or None,
+        "faqs": [dict(f) for f in draft.faqs],
         "cover_image_url": cover_url,
-        "author": author,
+        "author": site.author,
         "read_time_mins": _read_time(body),
-        "is_featured": False,
-        "is_published": publish,
-        "published_at": datetime.now(timezone.utc).isoformat() if publish else None,
-        "country_id": country.id if country else None,
-        "category_id": category.id if category else None,
-        "provider_id": provider.id if provider else None,
-        "faqs": [dict(f) for f in draft.faqs] or None,
+        "keyword": keyword,
+        "secondary_keywords": list(secondary_keywords),
+        "scope": scope,
     }
-    return row
-
-
-def _revalidate(site_url: str, token: str, tag: str) -> None:
-    """Tell the Next.js server to bust the cache for `tag`.
-
-    Called after a successful insert so the public site picks up the new
-    post immediately instead of waiting for the 1-hour `unstable_cache` TTL.
-    Failures are logged but never crash the caller — a missed revalidation
-    is at worst a 1-hour delay in the post appearing.
-    """
-    if not site_url or not token:
-        return
-    try:
-        resp = requests.post(
-            f"{site_url}/api/revalidate?tag={tag}",
-            headers={"authorization": f"Bearer {token}"},
-            timeout=10,
-        )
-        if not resp.ok:
-            print(f"  ! revalidation failed ({resp.status_code}): {resp.text[:200]}")
-    except requests.RequestException as err:
-        print(f"  ! revalidation error: {err}")
 
 
 def publish_draft(
-    db: Client,
+    site: Site,
     draft: Draft,
     country: Country | None,
     categories: list[Category],
     cover_url: str | None,
-    author: str,
     *,
+    keyword: str,
+    secondary_keywords: tuple[str, ...] = (),
     dry_run: bool = False,
-    publish: bool = False,
-    site_url: str = "",
-    revalidation_token: str = "",
     provider: Provider | None = None,
     category_expected: bool = True,
+    retries: int = 2,
+    backoff: float = 2.0,
 ) -> PublishResult:
-    """Validate, dedupe, and insert a draft. No DB write when `dry_run`.
+    """Validate a draft and send it to the site's API. Nothing is sent on `dry_run`.
 
-    Order matters: reject off-niche category first, then skip duplicate slugs,
-    then insert. `dry_run` runs every check and assembles the row but stops
-    before the insert so `main --dry-run` is side-effect free.
+    `dry_run` runs every check and assembles the payload but stops before the
+    request, so `main --dry-run` is side-effect free.
 
     *category_expected* is False for an all-category post (provider-only, or a
     country post with no category): the model was told to return an empty
-    category, so the off-niche post-filter is skipped and `category_id` lands
-    null. It still applies whenever a category *was* expected, so the original
-    guard — a model inventing a category we don't carry — is unchanged. If the
+    category, so the off-niche post-filter is skipped and no category is sent. It
+    still applies whenever a category *was* expected, so the original guard — a
+    model inventing a category the site doesn't carry — is unchanged. If the
     model volunteers a real category on an unscoped post we keep it; an invented
     one is dropped rather than failing the draft, since the category was never
     the point of the article.
-
-    A post with no country, no category, and no provider is rejected: it would
-    be filed nowhere and appear under no filter on the site.
-
-    When `site_url` and `revalidation_token` are provided the function calls
-    `{site_url}/api/revalidate?tag=posts` after a successful insert to bust
-    the Next.js cache immediately.
     """
     slug = slugify(draft.title)
 
@@ -199,7 +188,7 @@ def publish_draft(
             )
     else:
         # Unscoped post: accept a real category if the model happened to name
-        # one, otherwise file it with a null category_id.
+        # one, otherwise send none.
         category = _resolve_category(draft.category, categories) if draft.category else None
 
     # Every axis null would leave the post unreachable by any site filter.
@@ -208,16 +197,71 @@ def publish_draft(
             slug, "rejected", "draft has no country, category, or provider to file it under"
         )
 
-    if db_mod.slug_exists(db, slug):
-        return PublishResult(slug, "skipped-duplicate", "slug already in blog_posts")
-
-    row = build_row(
-        draft, country, category, cover_url, author, publish=publish, provider=provider
+    payload = build_payload(
+        draft, site,
+        country=country, category=category, provider=provider,
+        cover_url=cover_url, keyword=keyword, secondary_keywords=secondary_keywords,
     )
 
     if dry_run:
-        return PublishResult(slug, "created", "dry-run (not inserted)")
+        return PublishResult(slug, "created", "dry-run (not sent)")
 
-    db_mod.insert_draft(db, row)
-    _revalidate(site_url, revalidation_token, "posts")
-    return PublishResult(slug, "created")
+    return _send(site, payload, idempotency_key(site.id, keyword), retries=retries, backoff=backoff)
+
+
+def _send(site: Site, payload: dict, key: str, *, retries: int, backoff: float) -> PublishResult:
+    """POST *payload* to the site's endpoint, retrying transient failures."""
+    slug = payload["slug"]
+    problem = site.api_problem()
+    if problem:
+        return PublishResult(slug, "failed", problem)
+
+    headers = {
+        "Authorization": f"Bearer {site.api_token()}",
+        "Content-Type": "application/json",
+        "Idempotency-Key": key,
+    }
+    url = site.resolved_api_url()
+
+    last = "unknown error"
+    for attempt in range(retries + 1):
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=_API_TIMEOUT)
+        except requests.RequestException as err:
+            last = f"network error ({err.__class__.__name__})"
+        else:
+            status = resp.status_code
+            if status in (200, 201):
+                return PublishResult(slug, "created", url=_post_url(resp))
+            if status == 409:
+                return PublishResult(
+                    slug, "skipped-duplicate", f"{site.name} already has a post with this slug"
+                )
+            if status in (401, 403):
+                return PublishResult(
+                    slug, "failed",
+                    f"auth rejected (HTTP {status}); check {site.env_prefix}_API_TOKEN",
+                )
+            if status == 429 or status >= 500:
+                last = f"HTTP {status}"
+            else:
+                return PublishResult(slug, "failed", f"HTTP {status}: {_snippet(resp)}")
+
+        if attempt < retries:
+            time.sleep(backoff * (2**attempt))
+
+    return PublishResult(slug, "failed", f"{last} after {retries + 1} attempt(s)")
+
+
+def _post_url(resp: requests.Response) -> str:
+    """The post's URL from a 2xx response body, or '' if the body has none."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return ""
+    return str(body.get("url") or "") if isinstance(body, dict) else ""
+
+
+def _snippet(resp: requests.Response) -> str:
+    """First 200 chars of an error body, whitespace-collapsed."""
+    return " ".join((resp.text or "").split())[:200] or "(empty body)"

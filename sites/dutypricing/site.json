@@ -1,0 +1,25 @@
+{
+  "id": "dutypricing",
+  "name": "DutyPricing",
+  "author": "DutyBridge",
+  "base_url": "https://dutypricing.com/en",
+  "intro": "You are the content writer for DutyPricing, a cross-border customs duty calculator for African countries.",
+  "topic_scope": "You write helpful, accurate SEO blog articles ONLY about importing goods and the taxes that apply: import duty, VAT, excise, levies, de-minimis thresholds, and total landed cost.",
+  "cta": "the DutyPricing calculator",
+  "image_fallbacks": [
+    "customs inspection cargo",
+    "port container terminal",
+    "import tax documents",
+    "customs clearance port"
+  ],
+  "links": {
+    "home_anchor": "DutyPricing import duty calculator",
+    "blog": { "path": "/blog", "anchor": "import duty guides" },
+    "post_path": "/blog/{slug}",
+    "pages": {
+      "country": { "path": "/{key}", "anchor": "{name} import duty calculator" }
+    }
+  },
+  "api": { "url": "https://dutypricing.com/api/blog-posts" },
+  "data_source": "dutypricing-supabase"
+}

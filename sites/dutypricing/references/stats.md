@@ -4,7 +4,7 @@ Canonical facts about the product and the domain. These ground the writing. This
 file holds **no tax rates** — every percentage comes from the DutyPricing database
 and is injected into the prompt at runtime. Never invent or "remember" a rate.
 
-## What DutyPricing is
+## About the site
 
 - A cross-border customs-duty calculator for African countries.
 - It estimates the full landed cost of importing a product: the price plus every
@@ -12,7 +12,7 @@ and is injected into the prompt at runtime. Never invent or "remember" a rate.
 - It exists because the sticker price is never the real price — duty, VAT, excise,
   and levies are added at the border, and most buyers find out too late.
 
-## The landed-cost formula
+## Key facts
 
 State and use this whenever you show a worked example. Apply the rates supplied in
 the prompt, in this order:

@@ -40,7 +40,7 @@ def test_voice_rules_nonempty_and_capped(refs):
 def test_brand_facts(refs):
     facts = refs.brand_facts()
     assert "customs-duty calculator" in facts
-    assert "Landed-cost order" in facts
+    assert "Key facts:" in facts
 
 
 def test_pick_story_topical(refs):

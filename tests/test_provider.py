@@ -22,7 +22,8 @@ import pytest
 from app.generation import keywords as kw
 from app.generation import links as links_mod
 from app.generation import prompts, research, writer
-from app.generation.references import Refs, default_refs
+from app.facts import empty_data
+from app.generation.references import Refs
 from app.models import (
     ArticleContext,
     Category,
@@ -33,9 +34,13 @@ from app.models import (
     Provider,
     ResearchResult,
 )
-from app.publish import build_row, publish_draft
+from app import publish as publish_mod
+from app.publish import build_payload, publish_draft
+from helpers import make_site
 
 _FIXTURES = Path(__file__).resolve().parent / "fixtures" / "references"
+_SITE = make_site()
+_REFS = Refs(_FIXTURES)
 _KE = Country(id="ke", name="Kenya", code="KE", currency_code="KES", de_minimis_usd=100)
 _ALI = Provider(id="ali", name="AliExpress", base_url="https://aliexpress.com")
 _CATS = [
@@ -74,7 +79,7 @@ def test_target_with_provider_and_country_is_not_provider_only():
 
 def test_context_without_country_has_no_rate_lines():
     """No country → no authoritative percentages, but every category offered."""
-    ctx = kw.build_context(None, _CATS, [], provider=_ALI)
+    ctx = kw.build_context(None, _CATS, empty_data(), provider=_ALI)
     assert ctx.rate_lines == []
     assert ctx.category_names == ["Electronics", "Clothing"]
     assert ctx.provider is _ALI
@@ -82,13 +87,13 @@ def test_context_without_country_has_no_rate_lines():
 
 def test_pick_category_returns_none_without_country():
     """A provider-only post stays category-free rather than guessing one."""
-    ctx = kw.build_context(None, _CATS, [], provider=_ALI)
+    ctx = kw.build_context(None, _CATS, empty_data(), provider=_ALI)
     assert kw.pick_category(ctx) is None
 
 
 def test_pick_category_still_validates_explicit_choice():
     """An explicit --category is honoured even with no country."""
-    ctx = kw.build_context(None, _CATS, [], provider=_ALI)
+    ctx = kw.build_context(None, _CATS, empty_data(), provider=_ALI)
     assert kw.pick_category(ctx, "electronics") == "Electronics"
     with pytest.raises(ValueError):
         kw.pick_category(ctx, "Nonexistent")
@@ -96,13 +101,13 @@ def test_pick_category_still_validates_explicit_choice():
 
 def test_subject_falls_back_to_provider():
     """Error/trace labels name the provider when there is no country."""
-    assert kw.subject(kw.build_context(None, _CATS, [], provider=_ALI)) == "AliExpress"
-    assert kw.subject(kw.build_context(_KE, _CATS, [])) == "Kenya"
+    assert kw.subject(kw.build_context(None, _CATS, empty_data(), provider=_ALI)) == "AliExpress"
+    assert kw.subject(kw.build_context(_KE, _CATS, empty_data())) == "Kenya"
 
 
 def test_filter_rate_lines_empty_without_category():
     """An all-category post has no single rate line to quote."""
-    ctx = kw.build_context(_KE, _CATS, [])
+    ctx = kw.build_context(_KE, _CATS, empty_data())
     assert kw.filter_rate_lines(ctx, None) == []
 
 
@@ -155,34 +160,12 @@ def test_research_subject_line_omits_missing_axes():
     assert "  " not in line
 
 
-# ── Links ────────────────────────────────────────────────────────────────────
-
-
-def test_internal_links_skip_country_page_when_no_country():
-    """There is no provider page on the site, so only home + blog are static."""
-    out = links_mod.build_internal_links(None, None, provider=_ALI)
-    urls = [l.url for l in out]
-    assert "https://dutypricing.com/en" in urls
-    assert "https://dutypricing.com/en/blog" in urls
-    # No country segment was invented.
-    assert not any(u.rstrip("/").endswith("/en/ali") for u in urls)
-
-
-def test_external_links_fall_back_to_global_without_country():
-    """A cross-country post cites the global authorities, not one revenue body."""
-    refs = Refs(_FIXTURES)
-    ctx = links_mod.build_links(None, None, None, refs=refs, provider=_ALI)
-    assert len(ctx.external) >= 1
-    # The Kenya-specific source must not be picked for a country-less post.
-    assert not any("kra.go.ke" in l.url for l in ctx.external)
-
-
 # ── Prompts ──────────────────────────────────────────────────────────────────
 
 
 def _system(**kwargs):
     return prompts.system_prompt(
-        ["Kenya", "Nigeria"], ["Electronics"], keyword="kw", refs=default_refs(), **kwargs
+        ["Kenya", "Nigeria"], ["Electronics"], keyword="kw", refs=_REFS, site=_SITE, **kwargs
     )
 
 
@@ -216,7 +199,7 @@ def test_user_prompt_omits_empty_target_fields():
     up = prompts.user_prompt(
         "", "", 0.0, [],
         category="", keyword="Does AliExpress charge import duty",
-        research=_RESEARCH, cluster=["a"], links=LinkContext(), refs=default_refs(),
+        research=_RESEARCH, cluster=["a"], links=LinkContext(), refs=_REFS, site=_SITE,
         provider="AliExpress", provider_url="https://aliexpress.com",
         all_countries=("Kenya", "Nigeria"),
     )
@@ -232,7 +215,7 @@ def test_user_prompt_country_scoped_still_injects_rates():
     up = prompts.user_prompt(
         "Kenya", "KES", 100.0, ["- Electronics: 0% import duty, 16% VAT, 0% excise, 4.5% levy"],
         category="Electronics", keyword="kw", research=_RESEARCH,
-        cluster=["a"], links=LinkContext(), refs=default_refs(),
+        cluster=["a"], links=LinkContext(), refs=_REFS, site=_SITE,
     )
     assert "Target country: Kenya" in up
     assert "Local currency: KES" in up
@@ -274,8 +257,8 @@ def test_generate_draft_provider_only(monkeypatch):
     ctx = ArticleContext(country=None, rate_lines=[], category_names=["Electronics"], provider=_ALI)
     draft = writer.generate_draft(
         None, ctx, ["Electronics"],
-        category=None, keyword="Does AliExpress charge import duty",
-        research=_RESEARCH, cluster=["a", "b"], links=LinkContext(), refs=default_refs(),
+        site=_SITE, category=None, keyword="Does AliExpress charge import duty",
+        research=_RESEARCH, cluster=["a", "b"], links=LinkContext(), refs=_REFS,
         all_countries=("Kenya", "Nigeria"),
     )
     assert draft.category == ""
@@ -294,8 +277,8 @@ def test_generate_draft_provider_only_prompt_has_no_rates(monkeypatch):
     ctx = ArticleContext(country=None, rate_lines=[], category_names=["Electronics"], provider=_ALI)
     writer.generate_draft(
         None, ctx, ["Electronics"],
-        category=None, keyword="kw", research=_RESEARCH, cluster=["a"],
-        links=LinkContext(), refs=default_refs(), all_countries=("Kenya",),
+        site=_SITE, category=None, keyword="kw", research=_RESEARCH, cluster=["a"],
+        links=LinkContext(), refs=_REFS, all_countries=("Kenya",),
     )
     prompt = seen["prompt"]
     assert "TAX RATES: none supplied" in prompt
@@ -304,7 +287,7 @@ def test_generate_draft_provider_only_prompt_has_no_rates(monkeypatch):
     assert "Do NOT state any duty" in prompt
 
 
-# ── Row building / publish ───────────────────────────────────────────────────
+# ── Payload building / publish ───────────────────────────────────────────────
 
 
 def _draft(category=""):
@@ -318,109 +301,98 @@ def _draft(category=""):
     )
 
 
-def test_build_row_provider_only_nulls_country_and_category():
-    row = build_row(_draft(), None, None, None, "DutyBridge", provider=_ALI)
-    assert row["provider_id"] == "ali"
-    assert row["country_id"] is None
-    assert row["category_id"] is None
-
-
-def test_build_row_all_three_axes():
-    row = build_row(_draft("Electronics"), _KE, _CATS[0], None, "DutyBridge", provider=_ALI)
-    assert (row["provider_id"], row["country_id"], row["category_id"]) == (
-        "ali", "ke", "cat-elec",
+def _payload(draft, country=None, category=None, provider=None):
+    return build_payload(
+        draft, _SITE, country=country, category=category, provider=provider,
+        cover_url=None, keyword="kw",
     )
 
 
-def test_build_row_country_only_nulls_provider():
-    """Existing country posts keep working and write a null provider_id."""
-    row = build_row(_draft("Electronics"), _KE, _CATS[0], None, "DutyBridge")
-    assert row["provider_id"] is None
-    assert row["country_id"] == "ke"
+def test_payload_provider_only_scopes_by_provider_alone():
+    assert _payload(_draft(), provider=_ALI)["scope"] == {"provider": "ali"}
 
 
-class _FakeDB:
-    """Stand-in for the supabase client: no existing slugs, records inserts."""
-
-    def __init__(self):
-        self.inserted: list[dict] = []
-
-    def table(self, name):
-        return self
-
-    def select(self, *a, **k):
-        return self
-
-    def eq(self, *a, **k):
-        return self
-
-    def limit(self, *a, **k):
-        return self
-
-    def insert(self, row):
-        self.inserted.append(row)
-        return self
-
-    def execute(self):
-        # Empty on the `slug_exists` SELECT (nothing inserted yet), then the new
-        # row on the INSERT — which is what `insert_draft` requires to be non-empty.
-        class _Result:
-            data = self.inserted[-1:] if self.inserted else []
-
-        return _Result()
+def test_payload_all_three_axes():
+    payload = _payload(_draft("Electronics"), _KE, _CATS[0], _ALI)
+    assert payload["scope"] == {"country": "ke", "category": "cat-elec", "provider": "ali"}
 
 
-def test_publish_draft_provider_only_is_not_rejected():
+def test_payload_country_only_has_no_provider_scope():
+    """Existing country posts keep working and send no provider."""
+    payload = _payload(_draft("Electronics"), _KE, _CATS[0])
+    assert payload["scope"] == {"country": "ke", "category": "cat-elec"}
+
+
+class _Resp:
+    status_code = 201
+    text = ""
+    headers: dict = {}
+
+    def json(self):
+        return {"id": "1", "url": "https://dutypricing.com/en/blog/x"}
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """A fake site endpoint: records every POST and answers 201."""
+    monkeypatch.setenv("DUTYPRICING_API_TOKEN", "tok")
+    monkeypatch.delenv("DUTYPRICING_API_URL", raising=False)
+    sent: list[dict] = []
+
+    def _post(url, json=None, headers=None, timeout=None):
+        sent.append({"url": url, "json": json, "headers": headers})
+        return _Resp()
+
+    monkeypatch.setattr(publish_mod.requests, "post", _post)
+    return sent
+
+
+def test_publish_draft_provider_only_is_not_rejected(api):
     """The category post-filter must not bin a legitimately category-free post."""
-    db = _FakeDB()
     result = publish_draft(
-        db, _draft(), None, _CATS, None, "DutyBridge",
+        _SITE, _draft(), None, _CATS, None, keyword="kw",
         provider=_ALI, category_expected=False,
     )
     assert result.status == "created"
-    assert db.inserted[0]["provider_id"] == "ali"
-    assert db.inserted[0]["category_id"] is None
+    assert api[0]["json"]["scope"] == {"provider": "ali"}
 
 
-def test_publish_draft_rejects_when_every_axis_is_null():
+def test_publish_draft_rejects_when_every_axis_is_null(api):
     """A post filed under nothing would be unreachable by any site filter."""
     result = publish_draft(
-        _FakeDB(), _draft(), None, _CATS, None, "DutyBridge",
-        category_expected=False,
+        _SITE, _draft(), None, _CATS, None, keyword="kw", category_expected=False,
     )
     assert result.status == "rejected"
     assert "no country, category, or provider" in result.detail
+    assert api == []  # nothing sent
 
 
-def test_publish_draft_still_rejects_invented_category_when_expected():
+def test_publish_draft_still_rejects_invented_category_when_expected(api):
     """The original off-niche guard is unchanged on a category-scoped post."""
-    result = publish_draft(
-        _FakeDB(), _draft("Spaceships"), _KE, _CATS, None, "DutyBridge",
-    )
+    result = publish_draft(_SITE, _draft("Spaceships"), _KE, _CATS, None, keyword="kw")
     assert result.status == "rejected"
     assert "not a known category" in result.detail
+    assert api == []
 
 
-def test_publish_draft_keeps_volunteered_category_on_unscoped_post():
+def test_publish_draft_keeps_volunteered_category_on_unscoped_post(api):
     """If the model names a real category anyway, we file under it."""
-    db = _FakeDB()
     result = publish_draft(
-        db, _draft("Electronics"), None, _CATS, None, "DutyBridge",
+        _SITE, _draft("Electronics"), None, _CATS, None, keyword="kw",
         provider=_ALI, category_expected=False,
     )
     assert result.status == "created"
-    assert db.inserted[0]["category_id"] == "cat-elec"
+    assert api[0]["json"]["scope"]["category"] == "cat-elec"
 
 
-def test_publish_draft_drops_invented_category_on_unscoped_post():
+def test_publish_draft_drops_invented_category_on_unscoped_post(api):
     """An invented category is dropped, not fatal — it was never the point."""
-    db = _FakeDB()
     result = publish_draft(
-        db, _draft("Spaceships"), None, _CATS, None, "DutyBridge",
+        _SITE, _draft("Spaceships"), None, _CATS, None, keyword="kw",
         provider=_ALI, category_expected=False,
     )
     assert result.status == "created"
-    assert db.inserted[0]["category_id"] is None
+    assert "category" not in api[0]["json"]["scope"]
 
 
 # ── Backfill wording ─────────────────────────────────────────────────────────

@@ -1,10 +1,12 @@
 """Offline tests for slug generation, read-time, category resolution, and the
-draft row builder — all the pure logic in `publish.py`, no DB/network.
+API payload builder — all the pure logic in `publish.py`, no DB/network.
 """
 
 from app.models import Category, Country, Draft
-from app.publish import _read_time, _resolve_category, build_row
+from app.publish import _read_time, _resolve_category, build_payload
+from helpers import make_site
 
+_SITE = make_site()
 _COUNTRY = Country(
     id="c-uuid", name="Kenya", code="KE", currency_code="KES", de_minimis_usd=0
 )
@@ -21,10 +23,17 @@ _DRAFT = Draft(
 )
 
 
+def _payload(category, cover_url=None):
+    return build_payload(
+        _DRAFT, _SITE, country=_COUNTRY, category=category, provider=None,
+        cover_url=cover_url, keyword="kw",
+    )
+
+
 def test_slug_is_url_safe_and_lowercased():
     """Title punctuation/case collapses to a clean kebab slug."""
-    row = build_row(_DRAFT, _COUNTRY, _CATEGORIES[0], None, "DutyBridge")
-    assert row["slug"] == "how-to-calculate-import-duty-on-electronics-in-kenya"
+    payload = _payload(_CATEGORIES[0])
+    assert payload["slug"] == "how-to-calculate-import-duty-on-electronics-in-kenya"
 
 
 def test_read_time_rounds_from_word_count():
@@ -44,24 +53,26 @@ def test_resolve_category_returns_none_for_unknown():
     assert _resolve_category("Jewelry", _CATEGORIES) is None
 
 
-def test_build_row_defaults_to_draft():
-    """Without publish=True the row must be an unpublished draft."""
-    row = build_row(_DRAFT, _COUNTRY, _CATEGORIES[0], "https://img", "DutyBridge")
-    assert row["is_published"] is False
-    assert row["published_at"] is None
-    assert row["country_id"] == "c-uuid"
-    assert row["category_id"] == "cat-elec"
-    assert row["cover_image_url"] == "https://img"
-    # id / updated_at are left to Postgres defaults.
-    assert "id" not in row and "updated_at" not in row
+def test_payload_never_carries_a_publish_flag():
+    """Posts always arrive as drafts: nothing in the payload can ask for live."""
+    payload = _payload(_CATEGORIES[0], "https://img")
+    for key in ("is_published", "published_at", "publish", "status"):
+        assert key not in payload
+    assert payload["cover_image_url"] == "https://img"
+    assert payload["author"] == "DutyBridge"
+    # Database ids are the site's business; the bot sends keys only.
+    assert "id" not in payload and "country_id" not in payload
 
 
-def test_build_row_publish_flag():
-    """With publish=True the row must be live with a timestamp."""
-    row = build_row(_DRAFT, _COUNTRY, _CATEGORIES[0], "https://img", "DutyBridge", publish=True)
-    assert row["is_published"] is True
-    assert row["published_at"] is not None
-    assert row["country_id"] == "c-uuid"
-    assert row["category_id"] == "cat-elec"
-    assert row["cover_image_url"] == "https://img"
-    assert "id" not in row and "updated_at" not in row
+def test_payload_scope_uses_entity_keys():
+    assert _payload(_CATEGORIES[0])["scope"] == {"country": "c-uuid", "category": "cat-elec"}
+
+
+def test_payload_carries_the_keyword_for_the_site_to_record():
+    payload = build_payload(
+        _DRAFT, _SITE, country=_COUNTRY, category=_CATEGORIES[0], provider=None,
+        cover_url=None, keyword="kenya electronics duty",
+        secondary_keywords=("a", "b"),
+    )
+    assert payload["keyword"] == "kenya electronics duty"
+    assert payload["secondary_keywords"] == ["a", "b"]

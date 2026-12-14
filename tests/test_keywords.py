@@ -12,10 +12,13 @@ import pytest
 
 from app.generation import keywords as kw
 from app.generation import writer
-from app.generation.references import default_refs
+from app.generation.references import Refs
 from app.models import ArticleContext, Country, LinkContext, ResearchResult
+from helpers import FIXTURES, make_site
 
 _KE = Country(id="ke", name="Kenya", code="KE", currency_code="KES", de_minimis_usd=0)
+_SITE = make_site()
+_REFS = Refs(FIXTURES / "references")
 
 
 # ── Pure helpers ─────────────────────────────────────────────────────────────
@@ -164,9 +167,9 @@ def test_generate_draft_backfills_persistently_missing_keyword(monkeypatch):
 
     draft = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        category="Electronics", keyword="Import Duty on Electronics in Kenya",
+        site=_SITE, category="Electronics", keyword="Import Duty on Electronics in Kenya",
         research=_research(), cluster=list(required),
-        links=LinkContext(), refs=default_refs(),
+        links=LinkContext(), refs=_REFS,
         required_keywords=required,
     )
 
@@ -183,9 +186,16 @@ def test_generate_draft_no_backfill_when_model_complies(monkeypatch):
 
     draft = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        category="Electronics", keyword="Import Duty on Electronics in Kenya",
+        site=_SITE, category="Electronics", keyword="Import Duty on Electronics in Kenya",
         research=_research(), cluster=list(required),
-        links=LinkContext(), refs=default_refs(),
+        links=LinkContext(), refs=_REFS,
         required_keywords=required,
     )
     assert len(draft.faqs) == 6  # unchanged
+
+
+def test_backfill_faqs_names_the_sites_tool():
+    """The closing sentence uses the site's own call-to-action, not a hardcoded brand."""
+    out = kw.backfill_faqs((), ["x"], "Kenya", cta="the Acme estimator")
+    assert "Use the Acme estimator to get the exact figure" in out[0]["answer"]
+    assert "DutyPricing" not in out[0]["answer"]

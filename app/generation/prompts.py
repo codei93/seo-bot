@@ -30,6 +30,7 @@ The JSON contract is enforced in `writer` via extraction and validation.
 from __future__ import annotations
 
 from ..models import LinkContext, ResearchResult
+from ..sites import Site
 from .references import Refs
 
 # Keys the agent must return. The first five are the original flat contract;
@@ -48,14 +49,16 @@ def system_prompt(
     *,
     keyword: str,
     refs: Refs,
+    site: Site,
     provider: str = "",
     country_scoped: bool = True,
     category_scoped: bool = True,
 ) -> str:
     """Build the system prompt: niche + brand voice rules + output contract.
 
-    `allowed_countries` / `categories` come straight from Supabase, so the niche
-    tracks the live data. Voice rules come from the distilled `refs` accessors.
+    `allowed_countries` / `categories` come from the site's `data.json`, so the
+    niche tracks its data. *site* supplies the brand intro, topic scope and the
+    name of its tool. Voice rules come from the distilled `refs` accessors.
     *keyword* is the article's title and SEO focus.
 
     The niche block adapts to the article's scope, because the old wording ("every
@@ -100,7 +103,7 @@ def system_prompt(
     # would contradict the instruction on a provider-wide or all-country post.
     if provider and not country_scoped and not category_scoped:
         scope = (
-            f"- This article is about {provider} (an online marketplace DutyPricing "
+            f"- This article is about {provider} (an online marketplace {site.name} "
             f"supports) and applies to shoppers in ANY of the allowed countries.\n"
             f"- Do NOT single out one country or one product category. Explain how "
             f"importing from {provider} works in general, and refer to the allowed "
@@ -151,7 +154,7 @@ def system_prompt(
     if country_scoped:
         grounding = (
             "- You will be given the REAL tax rates for the target country from "
-            'DutyPricing\'s database. Quote those exact percentages. Never invent or '
+            f"{site.name}'s database. Quote those exact percentages. Never invent or "
             '"remember" different rates.'
         )
     else:
@@ -161,18 +164,15 @@ def system_prompt(
             "excise or levy percentage for any country, and do not describe a rate as "
             '"typical" or "usually around" a figure.\n'
             "- Explain the landed-cost FORMULA and the order the charges apply in, "
-            "and tell the reader to use the DutyPricing calculator for the exact "
+            f"and tell the reader to use {site.cta} for the exact "
             "figure for their country and order.\n"
             "- Your worked example must use clearly hypothetical placeholder rates, "
             "labelled as an illustration, not as any country's real rates."
         )
 
-    return f"""You are the content writer for DutyPricing, a cross-border customs \
-duty calculator for African countries.
+    return f"""{site.intro}
 
-You write helpful, accurate SEO blog articles ONLY about importing goods and the \
-taxes that apply: import duty, VAT, excise, levies, de-minimis thresholds, and \
-total landed cost.
+{site.topic_scope}
 
 STRICT NICHE — do not stray outside it:
 - Allowed destination countries (use ONLY these): {country_list}.
@@ -238,6 +238,7 @@ def user_prompt(
     cluster: list[str],
     links: LinkContext,
     refs: Refs,
+    site: Site,
     required_cluster: bool = False,
     provider: str = "",
     provider_url: str = "",
@@ -275,7 +276,7 @@ def user_prompt(
         target_lines.append(f"De-minimis threshold: {de_minimis}")
     else:
         target_lines.append(
-            "Target country: none — this post applies to every market DutyPricing "
+            f"Target country: none — this post applies to every market {site.name} "
             "covers: " + (", ".join(all_countries) if all_countries else "all supported countries")
         )
     if category:
@@ -288,7 +289,7 @@ def user_prompt(
     # say so explicitly — an empty rates block otherwise invites invention.
     if country:
         rates_section = (
-            "REAL tax rates from the DutyPricing database (quote these exactly):\n"
+            f"REAL tax rates from the {site.name} database (quote these exactly):\n"
             f"{rates_block}"
         )
         example_step = (
@@ -300,8 +301,8 @@ def user_prompt(
             "TAX RATES: none supplied, because this post is not about one country. "
             "Do NOT state any duty, VAT, excise or levy percentage for any country, "
             "and do not call a figure typical or approximate. Explain the landed-cost "
-            "formula and the order charges apply in, then point the reader at the "
-            "DutyPricing calculator for their own country and order."
+            "formula and the order charges apply in, then point the reader at "
+            f"{site.cta} for their own country and order."
         )
         example_step = (
             "2. Include a worked example computing the landed cost on a sample "

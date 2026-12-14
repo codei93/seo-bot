@@ -1,6 +1,6 @@
 """Loads the brand-voice reference files and exposes distilled rules.
 
-The `references/*.md` files are the brand's writing guardrails (voice, banned
+The `sites/<id>/references/*.md` files are a site's writing guardrails (voice, banned
 words, the "AI tells" checklist, brand facts, a story/opinion bank, and the
 external-link allow-list). They are written for humans, but the prompt is built
 for a *weak* model on a tight token budget — so this module never dumps a whole
@@ -8,8 +8,8 @@ file into a prompt. It parses each file once and exposes short, char-capped
 accessors that return exactly the distilled rule strings the prompts need.
 
 Pure file I/O + string parsing, no network: every accessor is offline-testable.
-Point `Refs` at a fixture directory in tests; production uses the default
-`seo-bot/references/` dir.
+Each site has its own references dir (`Site.references_dir`); `refs_for(site)`
+returns the cached loader for it. Point `Refs` at a fixture directory in tests.
 """
 
 from __future__ import annotations
@@ -19,10 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..models import Link
-
-# Default references dir: seo-bot/references/ (three parents up from this file:
-# app/generation/references.py -> app/generation -> app -> seo-bot).
-_DEFAULT_DIR = Path(__file__).resolve().parents[2] / "references"
+from ..sites import Site
 
 # Hard cap per accessor so prompt growth stays bounded on a small model.
 _CAP = 600
@@ -64,8 +61,8 @@ class Refs:
     methods return short strings/lists safe to drop straight into a prompt.
     """
 
-    def __init__(self, dir_path: Path | str | None = None):
-        self.dir = Path(dir_path) if dir_path else _DEFAULT_DIR
+    def __init__(self, dir_path: Path | str):
+        self.dir = Path(dir_path)
         self._cache: dict[str, str] = {}
 
     def _file(self, name: str) -> str:
@@ -117,14 +114,14 @@ class Refs:
     # ── Brand facts ──────────────────────────────────────────────────────────
 
     def brand_facts(self) -> str:
-        """Distilled brand facts (what DutyPricing is + the landed-cost formula)."""
-        what = _section(self._file("stats.md"), "What DutyPricing is")
-        formula = _section(self._file("stats.md"), "The landed-cost formula")
+        """Distilled brand facts from `stats.md`: "About the site" + "Key facts"."""
+        what = _section(self._file("stats.md"), "About the site")
+        key_facts = _section(self._file("stats.md"), "Key facts")
         parts = []
         if what:
             parts.append(_cap(what, 250))
-        if formula:
-            parts.append("Landed-cost order: " + _cap(formula, 350))
+        if key_facts:
+            parts.append("Key facts: " + _cap(key_facts, 350))
         return "\n".join(parts)
 
     # ── Story / opinion picks ────────────────────────────────────────────────
@@ -198,7 +195,11 @@ class Refs:
         return combined[:limit]
 
 
-@lru_cache(maxsize=4)
-def default_refs() -> Refs:
-    """Shared `Refs` over the default references dir (cached for the process)."""
-    return Refs()
+@lru_cache(maxsize=8)
+def _refs_for_dir(path: str) -> Refs:
+    return Refs(path)
+
+
+def refs_for(site: Site) -> Refs:
+    """Shared `Refs` over *site*'s references dir (cached for the process)."""
+    return _refs_for_dir(str(site.references_dir))

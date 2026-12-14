@@ -1,35 +1,30 @@
-"""DutyBridge SEO bot — entry point.
+"""SEO blog bot — entry point.
 
-Reads the live niche (countries × categories × providers × tax_rates) from
-Supabase, then generates blog drafts. Two modes:
+Writes SEO blog drafts for a site and sends them to that site's API endpoint.
+Each site lives in `sites/<id>/` (profile, facts, references — see `app/sites.py`
+and `app/facts.py`); pick one with ``--site`` (optional while only one exists).
 
-**CLI mode** — ``--keyword`` plus at least one of ``--country`` / ``--provider``:
-    python main.py --keyword "Kenya electronics duties 2026" --country KE
-    python main.py --keyword "Kenya electronics duties 2026" --country KE --category electronics
-    python main.py --keyword "Does AliExpress charge import duty" --provider AliExpress
+Give it a keyword and what the post is about:
 
-**DB mode** — no scope flags:
-    python main.py                      # pulls next unused keyword from seo_keywords
-    python main.py --dry-run            # same, but never writes the DB
-
-A post is scoped by up to three independent axes, matching the nullable
-`blog_posts.country_id` / `category_id` / `provider_id`:
-
-- ``--country`` (+ optional ``--category``) — the classic post, grounded in that
-  country's real `tax_rates`.
-- ``--provider`` alone — a marketplace post that applies to every market. No
-  percentages are quoted; it's grounded in the landed-cost formula instead.
-- both — a marketplace post narrowed to one country, with that country's rates.
-
-Usage:
     python main.py --keyword "Kenya electronics duties 2026" --country KE
     python main.py --keyword "Kenya electronics duties 2026" --country KE --category electronics
     python main.py --keyword "Does AliExpress charge import duty" --provider AliExpress
     python main.py --keyword "AliExpress duties in Kenya" --provider AliExpress --country KE
-    python main.py                      # pull next unused keyword from seo_keywords
-    python main.py --dry-run            # dry-run in either mode
-    python main.py --keyword "Kenya electronics duties 2026" --country KE --publish
-    python main.py --keyword "Nigeria electronics duties 2026" --country Nigeria --category Electronics
+    python main.py --site dutypricing --keyword "..." --country KE --dry-run
+
+A post is scoped by up to three independent axes of the site's data:
+
+- ``--country`` (+ optional ``--category``) — the classic post, grounded in that
+  country's real rates from `data.json`.
+- ``--provider`` alone — a marketplace post that applies to every market. No
+  percentages are quoted; it's grounded in the site's reference facts instead.
+- both — a marketplace post narrowed to one country, with that country's rates.
+
+Posts always arrive as drafts: the payload has no publish flag, and the site's
+endpoint saves them unpublished for review. ``--dry-run`` runs everything except
+the final request.
+
+Refresh a site's facts with ``python -m app.export_data --site <id>``.
 """
 
 from __future__ import annotations
@@ -38,16 +33,16 @@ import argparse
 import sys
 
 from config import Config
-from app import db as db_mod
 from app.clients import llm, unsplash
+from app.facts import DataError, SiteData, load_data
 from app.generation import keywords, links as links_mod, research, writer
-from app.generation.references import default_refs
+from app.generation.references import refs_for
 from app.models import Category, Country, KeywordTarget, Provider
 from app.publish import publish_draft
-from app.db import create_admin_client
+from app.sites import Site, SiteError, resolve_site
 
 # Total stages in the per-article trace (see `_stage`).
-_TOTAL_STAGES = 7
+_TOTAL_STAGES = 6
 
 
 def _stage(n: int, label: str, mark: str = "✓", detail: str = "") -> None:
@@ -64,14 +59,20 @@ def _stage(n: int, label: str, mark: str = "✓", detail: str = "") -> None:
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     """Define the CLI surface (see module docstring for examples)."""
-    p = argparse.ArgumentParser(description="Generate DutyBridge blog drafts.")
+    p = argparse.ArgumentParser(description="Generate blog drafts and send them to a site.")
+    p.add_argument(
+        "--site",
+        default=None,
+        metavar="ID",
+        help="Site to write for (a folder under sites/). "
+        "Optional while only one site is configured.",
+    )
     p.add_argument(
         "--keyword",
         action="append",
         default=[],
         metavar="TEXT",
-        help="Blog topic (repeatable, needs --country and/or --provider). "
-        "Omit all scope flags to pull the next unused keyword from the DB.",
+        help="Blog topic (repeatable, needs --country and/or --provider).",
     )
     p.add_argument(
         "--country",
@@ -117,12 +118,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--dry-run",
         action="store_true",
-        help="Generate and print drafts without writing to the database.",
-    )
-    p.add_argument(
-        "--publish",
-        action="store_true",
-        help="Publish immediately instead of saving as draft.",
+        help="Generate and print drafts without sending anything to the site.",
     )
     return p.parse_args(argv)
 
@@ -185,42 +181,32 @@ def _build_cli_targets(
     return targets
 
 
-def _build_db_target(db) -> list[KeywordTarget]:
-    """Pull the next unused keyword from seo_keywords and wrap it as a target.
-
-    Returns an empty list when every keyword has been used.
-    """
-    target = db_mod.get_unused_keyword(db)
-    return [target] if target else []
-
-
 def _generate_for_target(
     cfg: Config,
-    db,
+    site: Site,
+    data: SiteData,
     target: KeywordTarget,
     categories: list[Category],
-    rates: list,
     category_names: list[str],
     dry_run: bool,
-    publish: bool = False,
     all_country_names: tuple[str, ...] = (),
 ) -> int:
-    """Generate and publish one article for *target*. Returns 1 on error, 0 on success.
+    """Generate and send one article for *target*. Returns 1 on error, 0 on success.
 
-    Pipeline (7 stages, traced via `_stage`):
-    cluster → links → research → write → cover → publish → mark used.
+    Pipeline (6 stages, traced via `_stage`):
+    cluster → links → research → write → cover → publish.
 
     *target* may name any combination of country, category, and provider.
-    *all_country_names* is the full active-country list, handed to the writer so
-    a post with no target country still knows which markets it addresses.
+    *all_country_names* is the full country list, handed to the writer so a post
+    with no target country still knows which markets it addresses.
     """
-    ctx = keywords.build_context(target.country, categories, rates, provider=target.provider)
+    ctx = keywords.build_context(target.country, categories, data, provider=target.provider)
     # Rates are only required for a country-scoped post: that's the case whose
     # whole value is quoting real percentages. A provider-only or all-country post
     # is grounded in the landed-cost formula instead, so an empty rate set is
     # expected rather than a failure.
     if target.country is not None and not ctx.rate_lines:
-        print(f"  ! no tax_rates on file for {target.country.name} — skipping")
+        print(f"  ! no rates on file in {site.id}/data.json for {target.country.name} — skipping")
         return 1
 
     cat_arg = target.category
@@ -236,14 +222,6 @@ def _generate_for_target(
         print(f"  ✗ {err}")
         return 1
 
-    # Resolve the category name to a UUID for seo_keywords upsert (None when the
-    # post is deliberately category-free).
-    category_id: str | None = None
-    for c in categories:
-        if c.name == category:
-            category_id = c.id
-            break
-
     # Header names every axis in play so the trace is readable for all shapes,
     # e.g. "→ AliExpress · Kenya (Electronics) [keyword]" or "→ AliExpress [keyword]".
     scope = " · ".join(
@@ -254,7 +232,7 @@ def _generate_for_target(
     )
     cat_tag = f" ({category})" if category else " (all categories)"
     print(f"→ {scope}{cat_tag} [{target.keyword}]")
-    refs = default_refs()
+    refs = refs_for(site)
 
     # 1. Keyword cluster (custom secondary keywords or auto-generated).
     if target.secondary_keywords:
@@ -266,9 +244,9 @@ def _generate_for_target(
         )
         _stage(1, "cluster", detail=f"{len(cluster)} phrases")
 
-    # 2. Link context (DB internal + allow-listed external).
+    # 2. Link context (site pages + related posts + allow-listed external).
     link_ctx = links_mod.build_links(
-        db, target.country, category, refs=refs, provider=target.provider
+        site, data, target.country, category, refs=refs, provider=target.provider
     )
     _stage(2, "links", detail=f"{len(link_ctx.internal)} internal, {len(link_ctx.external)} external")
 
@@ -289,7 +267,7 @@ def _generate_for_target(
     try:
         draft = writer.generate_draft(
             cfg, ctx, category_names,
-            category=category, keyword=target.keyword,
+            site=site, category=category, keyword=target.keyword,
             research=serp, cluster=cluster, links=link_ctx, refs=refs,
             required_keywords=target.secondary_keywords,
             all_countries=all_country_names,
@@ -298,7 +276,7 @@ def _generate_for_target(
         _stage(4, "write draft", mark="✗", detail=str(err))
         return 1
     words = len(draft.content.split())
-    n_int, n_ext = links_mod.count_links(draft.content, link_ctx.allowed_urls())
+    n_int, n_ext = links_mod.count_links(draft.content, link_ctx.allowed_urls(), site.base_url)
     faq_note = f"{len(draft.faqs)} faqs"
     if len(draft.faqs) < 6:
         faq_note += " (degraded)"
@@ -315,32 +293,31 @@ def _generate_for_target(
     _stage(4, "write draft", detail=f"{words:,} words, {faq_note}, {n_int} int / {n_ext} ext links{kw_note}")
 
     # 5. Cover image (Unsplash, hero-only).
-    cover = unsplash.fetch_cover(
-        cfg,
-        draft.image_query,
-        "customs inspection cargo",
-        "port container terminal",
-        "import tax documents",
-        "customs clearance port",
-    )
+    cover = unsplash.fetch_cover(cfg, draft.image_query, *site.image_fallbacks)
     _stage(5, "cover image", mark="✓" if cover else "✗", detail="unsplash hero" if cover else "no cover")
 
-    # 6. Publish (insert draft / dry-run).
+    # 6. Publish (send the draft to the site's API / dry-run).
     result = publish_draft(
-        db, draft, target.country, categories, cover, cfg.post_author,
+        site, draft, target.country, categories, cover,
+        keyword=target.keyword,
+        secondary_keywords=target.secondary_keywords,
         dry_run=dry_run,
-        publish=publish,
-        site_url=cfg.site_url,
-        revalidation_token=cfg.revalidation_token,
         provider=target.provider,
         # The model was asked for an empty category when the post isn't
         # category-scoped, so don't run the off-niche category filter on it.
         category_expected=bool(category),
     )
-    pub_mark = "✓" if result.status in ("created",) else "✗"
+    if result.status == "created":
+        pub_mark = "✓"
+    elif result.status == "skipped-duplicate":
+        pub_mark = "·"
+    else:
+        pub_mark = "✗"
     pub_detail = f"{result.status}: {result.slug}"
     if result.detail:
         pub_detail += f" — {result.detail}"
+    if result.url:
+        pub_detail += f" → {result.url}"
     # Report keyword usage: the primary keyword plus the secondary cluster
     # (custom or auto-generated), counting how many actually appear in the body.
     secondary = [c for c in cluster if keywords.normalize(c) != keywords.normalize(target.keyword)]
@@ -348,23 +325,6 @@ def _generate_for_target(
     s_present, s_total = keywords.count_present(draft.content, draft.tldr, draft.faqs, secondary)
     pub_detail += f" | keywords: {p_present}/{p_total} primary, {s_present}/{s_total} secondary"
     _stage(6, "publish", mark=pub_mark, detail=pub_detail)
-
-    # 7. Mark keyword used (store secondary keywords too).
-    if target.keyword and result.status == "created":
-        db_mod.upsert_keyword(
-            db, target.keyword,
-            country_id=target.country.id if target.country else None,
-            category_id=category_id,
-            secondary_keywords=target.secondary_keywords,
-            provider_id=target.provider.id if target.provider else None,
-        )
-        if not dry_run:
-            db_mod.mark_keyword_is_used(db, target.keyword)
-            _stage(7, "mark used", detail="keyword marked used")
-        else:
-            _stage(7, "mark used", detail="would mark used (dry-run)")
-    else:
-        _stage(7, "mark used", mark="·", detail="skipped (not created)")
 
     if dry_run:
         print(f"    title:    {draft.title}")
@@ -376,7 +336,7 @@ def _generate_for_target(
         print(f"    links:    {n_int} internal, {n_ext} external (allow-listed)")
         print(f"    body[:200]: {draft.content[:200]!r}")
 
-    return 0 if result.status != "rejected" else 1
+    return 0 if result.status in ("created", "skipped-duplicate") else 1
 
 
 def main(argv: list[str]) -> int:
@@ -391,14 +351,20 @@ def main(argv: list[str]) -> int:
     scoped = bool(args.country or args.provider)
     if scoped and not args.keyword:
         print(
-            "Error: --country / --provider must be used with --keyword "
-            "(omit all of them to pull the next unused keyword from the DB)."
+            "Error: --country / --provider must be used with --keyword."
         )
         return 1
     if args.keyword and not scoped:
         print(
             "Error: --keyword needs --country and/or --provider so the article "
             "has a subject."
+        )
+        return 1
+
+    if not args.keyword:
+        print(
+            "Error: give at least one --keyword, with --country and/or --provider "
+            "(see --help)."
         )
         return 1
 
@@ -412,25 +378,30 @@ def main(argv: list[str]) -> int:
             )
             return 1
 
-    db = create_admin_client(cfg)
+    try:
+        site = resolve_site(args.site)
+        data = load_data(site)
+        if not args.dry_run:
+            site.require_api()  # fail before spending any model calls
+    except (SiteError, DataError) as err:
+        print(f"Error: {err}")
+        return 1
 
-    countries = db_mod.get_countries(db)
-    categories = db_mod.get_categories(db)
-    providers = db_mod.get_providers(db)
-    rates = db_mod.get_tax_rates(db)
+    warning = data.stale_warning()
+    if warning:
+        print(f"  ! {warning}")
+
+    countries = data.countries()
+    categories = data.categories()
+    providers = data.providers()
     category_names = [c.name for c in categories]
     # Handed to the writer so a post with no target country can still name the
-    # markets DutyPricing covers instead of inventing a scope.
+    # markets the site covers instead of inventing a scope.
     all_country_names = tuple(c.name for c in countries)
 
-    # Build the list of targets.
-    if args.keyword:
-        targets = _build_cli_targets(args, countries, providers)
-    else:
-        targets = _build_db_target(db)
-
+    targets = _build_cli_targets(args, countries, providers)
     if not targets:
-        print("No keywords supplied and no unused keywords in DB. Exiting.")
+        print("No valid keywords to generate. Exiting.")
         return 1
 
     # Apply --limit if provided.
@@ -439,13 +410,12 @@ def main(argv: list[str]) -> int:
 
     mode = "DRY RUN" if args.dry_run else "LIVE"
     kw_tag = ", ".join(t.keyword for t in targets)
-    print(f"[{mode}] generating: {kw_tag}\n")
+    print(f"[{mode}] {site.id} — generating: {kw_tag}\n")
 
     errors = 0
     for target in targets:
         err = _generate_for_target(
-            cfg, db, target, categories, rates, category_names, args.dry_run,
-            publish=args.publish,
+            cfg, site, data, target, categories, category_names, args.dry_run,
             all_country_names=all_country_names,
         )
         errors += err

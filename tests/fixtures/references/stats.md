@@ -1,10 +1,10 @@
 # Brand facts — fixture
 
-## What DutyPricing is
+## About the site
 
 A cross-border customs-duty calculator for African countries.
 
-## The landed-cost formula
+## Key facts
 
 1. Customs value (CIF).
 2. Import duty = CIF × rate.

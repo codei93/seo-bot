@@ -25,7 +25,8 @@ from . import keywords as keywords_mod
 from . import links as links_mod
 from . import prompts
 from .keywords import filter_rate_lines
-from .references import Refs, default_refs
+from ..sites import Site
+from .references import Refs, refs_for
 
 if TYPE_CHECKING:
     pass
@@ -177,6 +178,7 @@ def generate_draft(
     ctx: ArticleContext,
     all_categories: list[str],
     *,
+    site: Site,
     category: str | None,
     keyword: str,
     research: ResearchResult,
@@ -205,7 +207,7 @@ def generate_draft(
     system prompt is *all_countries* rather than the single target, so the model
     knows the market it is writing for without singling one out.
     """
-    refs = refs or default_refs()
+    refs = refs or refs_for(site)
     allowed = links.allowed_urls()
     fallback_cluster = tuple(cluster)
 
@@ -224,6 +226,7 @@ def generate_draft(
         all_categories,
         keyword=keyword,
         refs=refs,
+        site=site,
         provider=provider_name,
         country_scoped=country_scoped,
         category_scoped=category_scoped,
@@ -240,6 +243,7 @@ def generate_draft(
         cluster=cluster,
         links=links,
         refs=refs,
+        site=site,
         required_cluster=bool(required_keywords),
         provider=provider_name,
         provider_url=ctx.provider.base_url if ctx.provider else "",
@@ -271,6 +275,7 @@ def generate_draft(
                 return _draft_with_backfilled_keywords(
                     text, err.missing,
                     ctx.country.name if ctx.country else None,
+                    cta=site.cta,
                     fallback_cluster=fallback_cluster,
                     allowed_urls=allowed,
                     category_required=category_scoped,
@@ -297,6 +302,7 @@ def _draft_with_backfilled_keywords(
     missing: list[str],
     country: str | None,
     *,
+    cta: str,
     fallback_cluster: tuple[str, ...],
     allowed_urls: set[str],
     category_required: bool = True,
@@ -317,5 +323,5 @@ def _draft_with_backfilled_keywords(
         allowed_urls=allowed_urls,
         category_required=category_required,
     )
-    faqs = keywords_mod.backfill_faqs(draft.faqs, missing, country)
+    faqs = keywords_mod.backfill_faqs(draft.faqs, missing, country, cta)
     return replace(draft, faqs=faqs)

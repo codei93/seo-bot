@@ -2,9 +2,9 @@
 
 The actual web search happens *inside* the agent turn (the agent calls the
 web_search tool). This module's job is the other half of the niche: assembling
-the target country's real `tax_rates` into human-readable lines the prompt can
-inject, and mapping category UUIDs to names so the model sees "Electronics:
-25% duty" instead of opaque ids.
+the target country's real rate facts (from the site's `data.json`) into
+human-readable lines the prompt can inject, so the model sees "Electronics:
+25% import duty, ..." rather than inventing figures.
 
 A post is scoped by up to three optional axes — country, category, provider —
 so the context builder degrades gracefully: with no country there are no
@@ -18,7 +18,8 @@ import random
 import re
 from typing import Iterable
 
-from ..models import ArticleContext, Category, Country, Provider, TaxRate
+from ..facts import SiteData
+from ..models import ArticleContext, Category, Country, Provider
 
 # Collapses any run of whitespace to a single space (for keyword matching).
 _WS = re.compile(r"\s+")
@@ -27,20 +28,21 @@ _WS = re.compile(r"\s+")
 def build_context(
     country: Country | None,
     categories: list[Category],
-    rates: list[TaxRate],
+    data: SiteData,
     provider: Provider | None = None,
 ) -> ArticleContext:
     """Assemble grounded context for one article.
 
-    With a *country*: filters `rates` to it, joins each to its category name,
-    and formats one line per category. Only categories with a rate row are
-    offered to the model, so it can't pick a category we have no figures for.
+    With a *country*: asks the site's facts for each category's rate line (the
+    fact scoped to exactly that country + category) and formats one line per
+    category. Only categories with such a fact are offered to the model, so it
+    can't pick a category we have no figures for.
 
     Without a country (a provider-only or all-country post): there are no
     authoritative percentages to inject — one country's rate would be wrong for
-    every other — so `rate_lines` stays empty and every active category is
-    offered instead. The writer grounds such a post in the landed-cost formula
-    from `references/stats.md` rather than in specific figures.
+    every other — so `rate_lines` stays empty and every category is offered
+    instead. The writer grounds such a post in the site's reference facts
+    rather than in specific figures.
     """
     if country is None:
         return ArticleContext(
@@ -50,21 +52,15 @@ def build_context(
             provider=provider,
         )
 
-    by_id = {c.id: c for c in categories}
     lines: list[str] = []
     names: list[str] = []
 
-    for r in rates:
-        if r.country_id != country.id:
-            continue
-        cat = by_id.get(r.category_id)
-        if cat is None:
+    for cat in categories:
+        facts = data.facts_for({"country": country.id, "category": cat.id}, exact=True)
+        if not facts:
             continue
         names.append(cat.name)
-        lines.append(
-            f"- {cat.name}: {r.import_duty_pct:g}% import duty, "
-            f"{r.vat_pct:g}% VAT, {r.excise_pct:g}% excise, {r.levy_pct:g}% levy"
-        )
+        lines.append(f"- {cat.name}: " + "; ".join(f.text for f in facts))
 
     return ArticleContext(
         country=country, rate_lines=lines, category_names=names, provider=provider
@@ -216,6 +212,7 @@ def backfill_faqs(
     faqs: tuple[dict, ...],
     missing: Iterable[str],
     country: str | None,
+    cta: str = "the calculator",
 ) -> tuple[dict, ...]:
     """Append one natural FAQ per still-missing phrase so none is ever dropped.
 
@@ -227,6 +224,8 @@ def backfill_faqs(
 
     *country* is None on a provider-only post, in which case the answer is phrased
     for any destination rather than naming a country the article never scoped to.
+    *cta* names the site's tool in the closing sentence (e.g. "the DutyPricing
+    calculator").
     """
     additions: list[dict] = []
     # Provider-only posts have no destination country to name in the answer.
@@ -241,7 +240,7 @@ def backfill_faqs(
         answer = (
             f"Yes. Commercial imports {destination} are assessed for import "
             f"tax, so budget for duty, VAT and any levies on the customs value. "
-            f"Use the DutyPricing calculator to get the exact figure for your order."
+            f"Use {cta} to get the exact figure for your order."
         )
         additions.append({"question": question, "answer": answer})
     return faqs + tuple(additions)

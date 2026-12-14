@@ -1,34 +1,55 @@
-# DutyBridge SEO Bot
+# SEO Bot
 
-A Python bot that writes import-tax blog drafts for DutyBridge.
+A Python bot that writes SEO blog drafts for one or more sites and sends them to
+each site's own API as **drafts** for human review. It was built for
+DutyPricing (import-tax articles for African markets); everything that is
+specific to a site now lives in a folder under `sites/`, so adding a site is
+adding a folder — not changing code.
 
-Each run reads the **live niche** from Supabase — the active `countries` and
-their real `tax_rates` (import duty / VAT / excise / levy) — then, per keyword,
-runs a structured multi-stage pipeline: it builds a keyword cluster, gathers
-internal/external links, researches the SERP with an **OpenClaw agent** (DeepSeek
-V4 Flash via opencode, `web_search` tool), and writes a voice-matched article
-grounded in those exact figures — with a TL;DR, a keyword cluster, and a 6–8
-entry FAQ. It pulls a cover image from **Unsplash** and inserts the result into
-`blog_posts` as a **draft** (`is_published = false`) for human review before it
-goes live.
+Per keyword, it runs a structured multi-stage pipeline: it builds a keyword
+cluster, gathers internal/external links, researches the SERP with an **OpenClaw
+agent** (`web_search` tool), and writes a voice-matched article grounded in the
+site's **own facts** (`sites/<id>/data.json`) — with a TL;DR, a keyword cluster,
+and a 6–8 entry FAQ. It pulls a cover image from **Unsplash** and POSTs the
+result to the site's API endpoint, which saves it unpublished.
 
-Two modes:
+You choose the keywords (for example from Google Keyword Planner and Search
+Console) and say what each post is about:
 
-- **CLI mode** — supply `--keyword` plus at least one of `--country` /
-  `--provider` to write about a specific topic.
-- **DB mode** — no arguments; pulls the next unused keyword from the
-  `seo_keywords` table.
+- `--keyword` plus at least one of `--country` / `--provider` (the axes DutyPricing
+  uses; see below).
+- `--site` picks the site; it is optional while only one exists.
 
-### Three scope axes
+## Sites
 
-`blog_posts.country_id`, `category_id`, and `provider_id` are all nullable, so a
-post can be scoped by any combination of the three:
+Each site is a folder:
+
+```
+sites/<id>/site.json      name, intro, voice scope, link layout, API endpoint
+sites/<id>/data.json      the site's facts: axes, quotable facts, published posts
+sites/<id>/references/    voice, banned words, stories, trusted source links
+```
+
+| Piece | What it is | Docs |
+| --- | --- | --- |
+| `site.json` | Identity and layout: brand name, the writer's intro, link patterns, cover-image fallbacks, API URL. Secrets are **not** here. | `app/sites.py` |
+| `data.json` | The one uniform way every site gives the bot its facts. Anything not in here is not a fact the bot may state. | [`_docs/site-data.md`](_docs/site-data.md) |
+| API endpoint | The one thing a site must build: accept a post, save it as a draft. | [`_docs/site-api.md`](_docs/site-api.md) |
+
+The API token comes from the environment as `<SITE_ID>_API_TOKEN` (for
+DutyPricing: `DUTYPRICING_API_TOKEN`); `<SITE_ID>_API_URL` overrides the endpoint
+for local testing.
+
+### DutyPricing's three scope axes
+
+DutyPricing's `data.json` has three axes — country, category, provider — and a
+post can be scoped by any combination:
 
 | Scope | Example | Grounding |
 | --- | --- | --- |
-| country (+ category) | "Electronics import duty in Kenya" | that country's real `tax_rates` |
+| country (+ category) | "Electronics import duty in Kenya" | that country's real rates (from `data.json` facts) |
 | provider only | "Does AliExpress charge import duty?" | the landed-cost **formula**, no percentages |
-| provider + country | "AliExpress electronics duty in Kenya" | that country's real `tax_rates` |
+| provider + country | "AliExpress electronics duty in Kenya" | that country's real rates |
 
 The middle row is the important one. A duty percentage is only authoritative for
 one jurisdiction, so a post that spans countries is given **no** figures and the
@@ -36,7 +57,12 @@ prompt explicitly forbids stating any (including "typical" or "around X%"). It
 explains the landed-cost formula and sends the reader to the calculator instead.
 Its worked example uses clearly-labelled hypothetical rates.
 
-> The full design spec lives in [`_docs/seo-bot-plan.md`](_docs/seo-bot-plan.md);
+> The wording around those three axes (countries × categories × rates) is still
+> shaped for DutyPricing. Generalising it for a second kind of site is part of
+> onboarding that site. Brand, links, API, cover fallbacks and references are
+> already per site.
+
+> The original design spec lives in [`_docs/seo-bot-plan.md`](_docs/seo-bot-plan.md);
 > the richer-pipeline upgrade is in
 > [`_docs/brief-pipeline-upgrade-plan.md`](_docs/brief-pipeline-upgrade-plan.md).
 
@@ -45,58 +71,63 @@ Its worked example uses clearly-labelled hypothetical rates.
 ## How it works
 
 ```
-read countries + categories + providers + tax_rates (service-role, bypasses RLS)
+load the site     sites/<id>/site.json  +  sites/<id>/data.json
+                  (a warning is printed if data.json is over 30 days old)
 
-per keyword target (7-stage pipeline, printed live):
+per keyword target (6-stage pipeline, printed live):
   [1] cluster       build_cluster or custom secondary   → 4-6 phrases
-  [2] links         build_links     → 3-5 internal (from DB) + 2-3 external
+  [2] links         build_links     → 3-5 internal (site pages + its published
+                                       posts from data.json) + 2-3 external
                                        (allow-list) — exact URLs, no hallucination
   [3] research      research_serp   → web_search agent → {format, word_count,
                                        h2_topics, paa_questions} (deterministic
                                        fallback if search fails)
-  [4] write draft   generate_draft  → agent writes the article: title, meta,
+  [4] write draft   generate_draft  → the model writes the article: title, meta,
                                        content, tldr, keyword_cluster, faqs[6-8],
-                                       grounded in the real rates + brand voice
+                                       grounded in the site's facts + brand voice
   [5] cover image   fetch_cover     → Unsplash hero for the draft's image_query
-  [6] publish       publish_draft   → resolve FKs (country/category/provider,
-                                       any may be null), dedupe by slug, fold
-                                       TL;DR into body, INSERT is_published=false
-  [7] mark used     upsert + mark is_used=true in seo_keywords
+  [6] publish       publish_draft   → validate, fold TL;DR into the body, POST to
+                                       the site's API (always a draft)
 ```
 
-The niche ("only Supabase countries × import-tax topics") is enforced in the
-**prompt** (allowed country list + topic scope are injected) and **post-filtered**
-on insert (a draft whose category isn't a real `categories` row is rejected —
-unless the post was never category-scoped, where an empty category is the
-contract being met). A draft with no country, category, *and* provider is
-rejected outright: it would be filed nowhere. The percentages come from the DB,
-not the model — research only adds freshness.
+The niche is enforced in the **prompt** (allowed countries/categories come from
+`data.json`, the topic scope from `site.json`) and **post-filtered** before
+sending (a draft whose category isn't one the site carries is rejected — unless
+the post was never category-scoped, where an empty category is the contract being
+met). A draft with no country, category, *and* provider is rejected outright: it
+would be filed nowhere. The percentages come from `data.json`, not the model —
+research only adds freshness.
 
 Every stage takes the scope axes as optional, and the prompts are assembled from
 only the axes that are set. A missing axis is *omitted* rather than sent as an
 empty field: a bare `Target country:` line reads to a weak model as a blank to
 fill in, and it will invent one.
 
-**Two agent calls, not one:** research (with `web_search`) and writing are split
-so each has a small, reliable JSON contract — important for the weaker local
-model. Non-critical fields soft-degrade rather than failing the run (a short
-keyword cluster falls back to the Python one, a missing TL;DR is derived from the
-body, FAQs accept ≥3 on the retry pass), and every fallback is surfaced in the
-progress trace.
+**Two model calls, not one:** research (with `web_search`) and writing are split
+so each has a small, reliable JSON contract — important for weaker models.
+Non-critical fields soft-degrade rather than failing the run (a short keyword
+cluster falls back to the Python one, a missing TL;DR is derived from the body,
+FAQs accept ≥3 on the retry pass), and every fallback is surfaced in the progress
+trace.
 
-**Brand voice** comes from `references/*.md` (voice, banned words, the "AI tells"
-checklist, brand facts, a story/opinion bank, and the external-link allow-list).
-The loader injects *distilled* rules into the prompt — never whole files — to
-respect the model's token budget. Edit those files to tune the voice; no code
-change needed.
+**Brand voice** comes from `sites/<id>/references/*.md` (voice, banned words, the
+"AI tells" checklist, brand facts, a story/opinion bank, and the external-link
+allow-list). The loader injects *distilled* rules into the prompt — never whole
+files — to respect the model's token budget. Edit those files to tune the voice;
+no code change needed. `stats.md` needs two sections, `## About the site` and
+`## Key facts`.
 
-**Links** are deterministic: internal URLs are built from the resolved country
-and a query of existing `blog_posts` (so they're guaranteed real), external URLs
+**Links** are deterministic: internal URLs are built from the site's link layout
+and the posts listed in `data.json` (so they're guaranteed real), external URLs
 come only from `references/sources.md`. Anything the model links to that isn't on
-the supplied set is stripped before insert. A provider-only post has no country
-page to link to (the client routes `/{code}`, not providers), so its related
-links come from other posts about the same provider, and its external sources are
-the `## Global` allow-list entries rather than one country's revenue authority.
+the supplied set is stripped before sending. A provider-only post has no country
+page to link to, so its related links come from other posts about the same
+provider, and its external sources are the `## Global` allow-list entries rather
+than one country's revenue authority.
+
+**Drafts only.** The payload has no publish flag and the endpoint must save the
+post unpublished, so a bug in the bot can never put a post live. Publishing
+happens on the site, after review.
 
 ---
 
@@ -173,12 +204,12 @@ Fill `.env`:
 
 | Key | Where to get it |
 | --- | --- |
-| `SUPABASE_URL` | value of `NEXT_PUBLIC_SUPABASE_URL` in `../client/.env.local` |
-| `SUPABASE_SERVICE_ROLE_KEY` | value of `SUPABASE_SERVICE_ROLE_KEY` in `../client/.env.local` |
+| `SUPABASE_URL` | *export only* — value of `NEXT_PUBLIC_SUPABASE_URL` in `../client/.env.local` |
+| `SUPABASE_SERVICE_ROLE_KEY` | *export only* — value of `SUPABASE_SERVICE_ROLE_KEY` in `../client/.env.local` |
 | `OPENCLAW_GATEWAY_URL` | host:port from `openclaw gateway` (e.g. `http://127.0.0.1:18789`) |
 | `OPENCLAW_GATEWAY_TOKEN` | the `gateway.auth.token` you set in step 3 |
 | `UNSPLASH_ACCESS_KEY` | https://unsplash.com/developers → your app → Access Key |
-| `FAQS_COLUMN_ENABLED` | `false` until the client repo ships the `faqs` column (see below) |
+| `DUTYPRICING_API_TOKEN` | the bearer token DutyPricing's endpoint expects (see [`_docs/site-api.md`](_docs/site-api.md)); `<SITE_ID>_API_TOKEN` for any other site |
 
 ---
 
@@ -228,48 +259,45 @@ competitor-reading step replaces agent search.
 
 ---
 
-## Structured FAQs (`faqs` column)
+## Adding a site
 
-The bot generates a 6–8 entry FAQ per post. To persist it, the client repo must
-add a `faqs jsonb` column to `blog_posts`:
+1. Create `sites/<id>/site.json` (copy `sites/dutypricing/site.json`; `id` must
+   match the folder name).
+2. Create `sites/<id>/data.json` — by hand for a site without a database
+   ([format](_docs/site-data.md)), or via an exporter for one with a database.
+3. Create `sites/<id>/references/` with at least `voice.md` and `sources.md`
+   (copy DutyPricing's as a starting point).
+4. Build the site's API endpoint ([spec](_docs/site-api.md)) and set
+   `<ID>_API_TOKEN` in `.env`.
+5. Check it end to end without sending anything:
+   `python3 main.py --site <id> --dry-run --keyword "..." --country ...`
 
-```sql
-alter table blog_posts add column faqs jsonb not null default '[]'::jsonb;
-```
+## DutyPricing setup
 
-Until that migration ships, keep `FAQS_COLUMN_ENABLED=false` — the flag gates
-whether the insert writes the column, so leaving it off avoids failing every
-insert against a column that doesn't exist yet. The TL;DR needs no column: it is
-folded into `content` as a leading `> **TL;DR**` blockquote. After the migration,
-set `FAQS_COLUMN_ENABLED=true` and have the client render the FAQ block +
-`FAQPage` JSON-LD.
-
----
-
-## DB migrations
-
-Run these migrations (all live in the client repo) before using the bot:
+DutyPricing's facts live in Supabase, so `data.json` is generated from it. This
+is the only step that needs the Supabase service-role key:
 
 ```bash
-# Apply via Supabase dashboard or CLI, in order:
-# client/supabase/migrations/20260627170000_create_seo_keywords.sql   (DB mode)
-# client/supabase/migrations/20260804000000_add_provider_id_to_blog_posts.sql
-# client/supabase/migrations/20260804000100_add_provider_id_to_seo_keywords.sql
+python3 -m app.export_data --site dutypricing      # writes sites/dutypricing/data.json
 ```
 
-The last two add the `provider_id` axis. Without them a provider-scoped run
-fails on insert (`blog_posts` has no such column) — country-scoped runs are
-unaffected.
+Run it again whenever rates change or new posts go live (the bot warns when the
+file is over 30 days old). DutyPricing's site must also expose the API endpoint
+described in [`_docs/site-api.md`](_docs/site-api.md), including the `faqs jsonb`
+column on `blog_posts` that it stores each post's FAQ in.
 
 ---
 
 ## Usage
 
 ```bash
-# CLI mode — --keyword plus --country and/or --provider
+# --keyword plus --country and/or --provider (--site is optional while there is one site)
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE --category electronics
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE --keyword "Nigeria electronics duties 2026" --country NG
+
+# Pick the site explicitly
+python3 main.py --site dutypricing --keyword "Kenya electronics duties 2026" --country KE
 
 # Provider-only — applies to every market, no percentages quoted
 python3 main.py --keyword "Does AliExpress charge import duty" --provider AliExpress
@@ -278,15 +306,11 @@ python3 main.py --keyword "Does AliExpress charge import duty" --provider AliExp
 python3 main.py --keyword "AliExpress electronics duty in Kenya" --provider AliExpress --country KE --category electronics
 
 # With custom secondary keywords (comma-separated)
-python3 main.py --publish --keyword "Electronics import duty in South Africa" --country ZA --category electronics --secondary-keywords "electronics VAT ZA,how much is duty on electronics in ZA,ZA customs electronics"
+python3 main.py --keyword "Electronics import duty in South Africa" --country ZA --category electronics --secondary-keywords "electronics VAT ZA,how much is duty on electronics in ZA,ZA customs electronics"
 
-# DB mode — pulls next unused keyword from seo_keywords
-python3 main.py                       # error if no unused keywords in DB
-
-# Limit, dry-run, and publish work in both modes
+# Limit and dry-run (dry-run needs no API token and sends nothing)
 python3 main.py --limit 1 --keyword "Kenya electronics duties 2026" --country KE
-python3 main.py --dry-run             # DB mode, never writes to DB
-python3 main.py --publish --keyword "Kenya electronics duties 2026" --country KE  # publish immediately
+python3 main.py --dry-run --keyword "Kenya electronics duties 2026" --country KE
 
 # Codes, names, slugs all work interchangeably
 python3 main.py --keyword "Nigeria electronics duties 2026" --country Nigeria --category Electronics
@@ -294,18 +318,17 @@ python3 main.py --keyword "Nigeria electronics duties 2026" --country Nigeria --
 # Error — a keyword needs a subject, and a scope flag needs a keyword
 python3 main.py --keyword "Kenya electronics duties 2026"  # error (no --country/--provider)
 python3 main.py --country KE         # error (no --keyword)
-python3 main.py                       # error if no unused keywords in DB
 ```
 
-Keyword rows can be seeded directly in Supabase (`seo_keywords` table) with the
-target keyword and any combination of `country_id`, `category_id`, and
-`provider_id` — a provider-only row leaves the other two null. A row with all
-three null is skipped (nothing to write about). Once used the row is marked
-`is_used = true` and will not be picked again.
+The bot sends each post to the site's endpoint, which saves it **unpublished**.
+The run prints the post's URL when the endpoint returns one; review it on the
+site and publish it there. A `409` from the endpoint (that slug already exists)
+is reported as a skip, not an error.
 
-By default drafts land with `is_published = false`, so they do **not** appear on
-the public site until someone flips `is_published = true` (and sets
-`published_at`) in Supabase. Pass ``--publish`` to set them live immediately:
+> **Changed in this version:** the Supabase keyword queue (`seo_keywords`, "DB
+> mode") and the `--publish` flag are gone. Keywords now come from you on the
+> command line, and posts always arrive as drafts. A per-site record of used
+> keywords is planned to prevent repeats.
 
 ---
 
@@ -314,21 +337,27 @@ the public site until someone flips `is_published = true` (and sets
 Offline unit tests (no network / DB) cover slug generation, read-time, category
 resolution, JSON-draft parsing (incl. FAQs / TL;DR / cluster coercion + link
 stripping), SERP-research parsing and fallback, the reference loader, the keyword
-cluster, link building/validation, the row builder, and the three scope axes
-(`test_provider.py` — a provider-only post through the whole pipeline, plus the
-guarantee that such a post quotes no percentages), and the LLM provider chain
-(`test_llm.py` — config parsing, retry/backoff, fallback order, the
-search-capable rule for research):
+cluster, link building/validation, the three scope axes (`test_provider.py`),
+the LLM provider chain (`test_llm.py`), and the site layer:
+
+- `test_sites.py` — site profile loading and validation, API settings from the environment.
+- `test_facts.py` — `data.json` parsing, validation, lookup and freshness.
+- `test_export_data.py` — the DutyPricing exporter, including a round trip that
+  proves the exported file yields the same rate lines as the old database path.
+- `test_publish_api.py` — the wire contract with a site's endpoint: headers, body,
+  and how every response code is handled.
+- `test_main_flow.py` — the whole pipeline for a second, made-up site, proving
+  nothing is hardwired to DutyPricing.
 
 ```bash
 pytest
 ```
 
-For an end-to-end check without writing to the DB:
+For an end-to-end check without sending anything:
 
 ```bash
 python3 main.py --dry-run --keyword "Kenya electronics import duty 2026" --country KE
 ```
 
-The dry-run prints the full 7-stage trace plus the draft's title, TL;DR, cluster,
+The dry-run prints the full 6-stage trace plus the draft's title, TL;DR, cluster,
 FAQ questions, and link counts.

@@ -2,6 +2,8 @@
 
 Loads `seo-bot/.env` once and exposes a single `Config` object so every module
 reads settings from the same place instead of poking at `os.environ` directly.
+Per-site settings (brand, links, API endpoint) live in `sites/<id>/site.json`;
+only secrets and run-wide options are read here.
 Validation lives in `Config.require()` — callers that actually need a value get
 a clear error instead of a confusing `None` deep in an HTTP call.
 
@@ -69,10 +71,7 @@ class Config:
     openclaw_model: str
     openclaw_timeout: int
     unsplash_key: str
-    site_url: str
-    revalidation_token: str
     posts_per_run: int
-    post_author: str
     # LLM providers + per-stage fallback chains (names, tried in order).
     llm_providers: tuple[ProviderConfig, ...] = ()
     llm_research_chain: tuple[str, ...] = (OPENCLAW,)
@@ -111,10 +110,7 @@ class Config:
             openclaw_model=openclaw_model,
             openclaw_timeout=openclaw_timeout,
             unsplash_key=os.getenv("UNSPLASH_ACCESS_KEY", "").strip(),
-            site_url=os.getenv("SITE_URL", "https://dutypricing.com").strip().rstrip("/"),
-            revalidation_token=os.getenv("REVALIDATION_TOKEN", "").strip(),
             posts_per_run=int(os.getenv("POSTS_PER_RUN", "3")),
-            post_author=os.getenv("POST_AUTHOR", "DutyBridge").strip() or "DutyBridge",
             llm_providers=_load_providers(openclaw),
             llm_research_chain=_csv(os.getenv("LLM_RESEARCH_CHAIN", "")) or default_chain,
             llm_write_chain=_csv(os.getenv("LLM_WRITE_CHAIN", "")) or default_chain,
