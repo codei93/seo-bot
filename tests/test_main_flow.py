@@ -270,3 +270,33 @@ def test_malformed_ledger_file_is_a_clear_error(run, tmp_path, capsys):
     assert main_mod.main(_ARGS) == 1
     assert "missing column" in capsys.readouterr().out
     assert run["llm_calls"] == 0
+
+
+# ── Step 4: real competitor research feeding the writer ──────────────────────
+
+
+def test_successful_research_surfaces_pages_read_and_reaches_the_writer(run, monkeypatch, capsys):
+    """A real (non-fallback) research result's gap must reach the writer's prompt
+    and pages_read must be visible in the progress trace."""
+    research_json = json.dumps({
+        "format": "guide", "word_count_target": 1300,
+        "h2_topics": ["A", "B", "C", "D"], "paa_questions": ["Q1?"],
+        "gap": "The top pages quote a vague duty range; none shows a full worked example.",
+        "pages_read": 4,
+    })
+
+    def _chat(cfg, messages, **kw):
+        run["llm_calls"] += 1
+        if kw.get("stage") == "research":
+            return f"```json\n{research_json}\n```"
+        run["prompts"].append(messages[0]["content"])
+        return json.dumps(_DRAFT)
+
+    monkeypatch.setattr(llm, "chat", _chat)
+    assert main_mod.main(_ARGS) == 0
+
+    out = capsys.readouterr().out
+    assert "4 competitor page(s) read" in out
+    assert "fallback" not in out.split("research")[1].split("\n")[0]
+    assert "COMPETITIVE EDGE" in run["prompts"][0]
+    assert "vague duty range" in run["prompts"][0]

@@ -280,7 +280,8 @@ def _generate_for_target(
         _stage(3, "research", mark="✗", detail=str(err))
         return 1
     fb = " (fallback — search empty)" if used_fallback else ""
-    _stage(3, "research", detail=f"{serp.format}, {serp.word_count_target}w, {len(serp.h2_topics)} H2s, {len(serp.paa_questions)} PAA{fb}")
+    pages = f"{serp.pages_read} competitor page(s) read" if not used_fallback else "no pages read"
+    _stage(3, "research", detail=f"{serp.format}, {serp.word_count_target}w, {len(serp.h2_topics)} H2s, {len(serp.paa_questions)} PAA, {pages}{fb}")
 
     # 4. Write draft (no web_search — slow).
     _stage(4, "write draft", mark="…", detail="generating")

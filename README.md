@@ -7,8 +7,9 @@ specific to a site now lives in a folder under `sites/`, so adding a site is
 adding a folder — not changing code.
 
 Per keyword, it runs a structured multi-stage pipeline: it builds a keyword
-cluster, gathers internal/external links, researches the SERP with an **OpenClaw
-agent** (`web_search` tool), and writes a voice-matched article grounded in the
+cluster, gathers internal/external links, researches the top-ranking competitor
+pages with an **OpenClaw agent** (`web_search` + `web_fetch`), and writes a
+voice-matched article grounded in the
 site's **own facts** (`sites/<id>/data.json`) — with a TL;DR, a keyword cluster,
 and a 6–8 entry FAQ. It pulls a cover image from **Unsplash** and POSTs the
 result to the site's API endpoint, which saves it unpublished.
@@ -87,9 +88,13 @@ Past that gate, the 6-stage pipeline (printed live):
   [2] links         build_links     → 3-5 internal (site pages + its published
                                        posts from data.json) + 2-3 external
                                        (allow-list) — exact URLs, no hallucination
-  [3] research      research_serp   → web_search agent → {format, word_count,
-                                       h2_topics, paa_questions} (deterministic
-                                       fallback if search fails)
+  [3] research      research_serp   → OpenClaw agent: web_search, then
+                                       web_fetch the top 1-5 ORGANIC results
+                                       (the ranks being targeted) and read them
+                                       → {format, word_count, h2_topics,
+                                       paa_questions, gap, pages_read}
+                                       (deterministic fallback, pages_read=0,
+                                       if search/every fetch fails)
   [4] write draft   generate_draft  → the model writes the article: title, meta,
                                        content, tldr, keyword_cluster, faqs[6-8],
                                        grounded in the site's facts + brand voice
@@ -97,6 +102,16 @@ Past that gate, the 6-stage pipeline (printed live):
   [6] publish       publish_draft   → validate, fold TL;DR into the body, POST to
                                        the site's API (always a draft)
 ```
+
+**Research reads real competitor pages, not just snippets.** The agent is told
+to open the top 1-5 organic results with `web_fetch` and report back two
+things: the common ground (so the article doesn't skip what every competitor
+covers) and the *gap* — something several of them get wrong, skip, or explain
+worse than this site's own data can. That gap becomes 1-2 extra H2 sections
+plus an explicit instruction to the writer ("COMPETITIVE EDGE: ..."). If
+search or every fetch fails, `pages_read` is 0 and the stage falls back to the
+same deterministic template as before — the run is never blocked on it, but
+the trace line makes a degraded (no-competitor-data) run visible.
 
 The niche is enforced in the **prompt** (allowed countries/categories come from
 `data.json`, the topic scope from `site.json`) and **post-filtered** before
@@ -165,18 +180,39 @@ openclaw doctor --fix
 openclaw --version
 ```
 
-### 2. Point OpenClaw at local Ollama + key-free web search
+### 2. Point OpenClaw at local Ollama + a web search provider
 
 `llama3.1:8b` must be pulled (`ollama pull llama3.1:8b`). Then:
 
 ```bash
 openclaw onboard --non-interactive --auth-choice ollama --accept-risk
-openclaw configure --section web      # choose "duckduckgo" (key-free) or "ollama"
+openclaw configure --section web
 ```
 
-Ensure the default agent is allowed to use `web_search` (config tools:
-allow `group:web` / `web_search`) and that its model resolves to
-`ollama/llama3.1:8b`.
+Ensure the default agent is allowed to use **both** `web_search` and
+`web_fetch` (config `tools.allow`: `group:web`, or `web_search` and
+`web_fetch` individually) and that its model resolves to
+`ollama/llama3.1:8b`. `web_fetch` is what the research stage uses to actually
+open each competitor page (see *How it works*) — without it allowed, OpenClaw
+can still search but the agent can't read a page's real content, and research
+degrades to snippet-only guessing.
+
+**Choosing a search provider:** OpenClaw's `web_search` needs one configured
+([docs](https://docs.openclaw.ai/tools/web)). As of this writing:
+
+- **SearXNG** — self-hosted, open-source, no API key and no per-query cost at
+  all; the genuinely free option if you're willing to run an instance (a small
+  box is enough — DigitalOcean works fine). This is what OpenClaw used in the
+  original DutyPricing setup and it has run reliably.
+- **Tavily** — a hosted API with a free tier (1,000 searches/month, no card),
+  no hosting required; a reasonable zero-infra fallback.
+- **Brave Search API** — used to have a generous no-card free tier, but as of
+  February 2026 new signups get $5/month in credit instead (about 1,000
+  queries), and a card is required to sign up; still cheap, just no longer
+  free-free.
+
+Any of these work with the research prompt as written — it only needs
+`web_search` + `web_fetch` to exist as tools, not a specific provider.
 
 ### 3. Enable the OpenAI-compatible HTTP endpoint + a token
 
@@ -388,7 +424,8 @@ the LLM provider chain (`test_llm.py`), and the site layer:
   nothing is hardwired to DutyPricing), plus the ledger gate end to end: a
   reused keyword is rejected before any model call, a successful publish is
   recorded and blocks an immediate retry, and a failed or dry-run attempt
-  never blocks one.
+  never blocks one; and a successful competitor-research result reaching the
+  writer's prompt with `pages_read` visible in the trace.
 
 ```bash
 pytest

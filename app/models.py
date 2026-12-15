@@ -121,8 +121,10 @@ class ResearchResult:
 
     format: str                      # guide | list | tutorial | comparison | news
     word_count_target: int           # clamped to [900, 1800]
-    h2_topics: tuple[str, ...]        # SERP H2 union + 1-2 gap topics
+    h2_topics: tuple[str, ...]        # competitor H2 union + 1-2 gap-driven topics
     paa_questions: tuple[str, ...]    # mined People-Also-Ask → feed faqs[]
+    competitor_gap: str = ""         # what the top-ranking pages miss or skimp on
+    pages_read: int = 0              # how many competitor pages were actually opened (0-5)
 
 
 @dataclass(frozen=True)

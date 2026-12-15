@@ -211,6 +211,33 @@ def test_user_prompt_omits_empty_target_fields():
     assert "Do NOT state any duty" in up
 
 
+def test_user_prompt_includes_competitor_gap_when_present():
+    """The writer is told what the top-ranking pages miss, and to act on it."""
+    research = ResearchResult(
+        format="guide", word_count_target=1200, h2_topics=("A", "B", "C"),
+        paa_questions=("Q1?",),
+        competitor_gap="Every top page gives a vague duty range; none shows a worked example.",
+        pages_read=4,
+    )
+    up = prompts.user_prompt(
+        "Kenya", "KES", 100.0, ["- Electronics: 0% import duty, 16% VAT, 0% excise, 4.5% levy"],
+        category="Electronics", keyword="kw", research=research, cluster=["a"],
+        links=LinkContext(), refs=_REFS, site=_SITE,
+    )
+    assert "COMPETITIVE EDGE" in up
+    assert "Every top page gives a vague duty range" in up
+
+
+def test_user_prompt_omits_competitor_gap_section_when_absent():
+    """A fallback research result (no gap) must not fabricate a competitive claim."""
+    up = prompts.user_prompt(
+        "Kenya", "KES", 100.0, ["- Electronics: 0% import duty, 16% VAT, 0% excise, 4.5% levy"],
+        category="Electronics", keyword="kw", research=_RESEARCH, cluster=["a"],
+        links=LinkContext(), refs=_REFS, site=_SITE,
+    )
+    assert "COMPETITIVE EDGE" not in up
+
+
 def test_user_prompt_country_scoped_still_injects_rates():
     up = prompts.user_prompt(
         "Kenya", "KES", 100.0, ["- Electronics: 0% import duty, 16% VAT, 0% excise, 4.5% levy"],

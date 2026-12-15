@@ -325,6 +325,11 @@ def user_prompt(
 
     h2_block = "\n".join(f"- {t}" for t in research.h2_topics) or "- (decide a sensible structure)"
     paa_block = "\n".join(f"- {q}" for q in research.paa_questions) or "- (write natural FAQs)"
+    gap_instruction = (
+        f"- COMPETITIVE EDGE (from reading the top-ranking pages): {research.competitor_gap} "
+        "Make sure the article actually delivers this, not just the common-ground topics above.\n"
+        if research.competitor_gap else ""
+    )
     cluster_block = ", ".join(cluster) if cluster else keyword
     cluster_instruction = (
         "KEYWORD CLUSTER — REQUIRED, every phrase must appear (body where it fits "
@@ -364,7 +369,7 @@ SERP RESEARCH — match the winning shape:
 {h2_block}
 - Turn these real questions into the FAQ section (6-8 Q&A):
 {paa_block}
-
+{gap_instruction}
 {cluster_instruction}
 {cluster_block}
 

@@ -1,4 +1,4 @@
-"""SERP research + keyword-cluster building.
+"""Competitor research + keyword-cluster building.
 
 Two halves of brief's "research before you write" stages, translated for a weak
 model and a DB-grounded niche:
@@ -6,11 +6,22 @@ model and a DB-grounded niche:
 - `build_cluster` is pure Python — there's no keywords.csv to scan, so we derive
   a same-intent cluster deterministically from the country/category/currency. No
   agent call, no parse risk, zero latency.
-- `research_serp` is the one stage that uses the `web_search` tool: a dedicated
-  agent call returning a *small* JSON (format, word-count target, H2 topics, PAA
-  questions). Small output = high parse reliability. Every field degrades to a
-  deterministic fallback, and a total failure returns a fully-templated
-  `ResearchResult`, so a flaky search never hard-fails the run.
+- `research_serp` is the one stage that reads the competition: it asks the
+  OpenClaw agent to search the keyword, open the top 1-5 ORGANIC results — the
+  positions actually being targeted — with `web_fetch`, and report back their
+  real structure (not a guess at it) plus the **gap**: what they all cover (so
+  the article doesn't skip it) and what they miss or skimp on, which the
+  article can own using the site's own data (real rates, a worked example, the
+  calculator). That gap becomes part of the outline (`h2_topics`) and a short
+  explicit note (`competitor_gap`) the writer is told to act on.
+
+  The output is still a *small* JSON (format, word-count target, H2 topics, PAA
+  questions, gap, pages actually read) — small output = high parse reliability
+  even though the research behind it is now real page reads, not snippets.
+  Every field degrades to a deterministic fallback, and a total failure (search
+  down, every fetch blocked) returns a fully-templated `ResearchResult` with
+  `pages_read=0`, so a flaky run never hard-fails and the caller can see, from
+  that field alone, whether the competitive edge was actually applied.
 """
 
 from __future__ import annotations
@@ -124,6 +135,11 @@ _FORMATS = ("guide", "list", "tutorial", "comparison", "news")
 _WC_MIN, _WC_MAX, _WC_DEFAULT = 900, 1800, 1200
 _FENCED_JSON = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
 
+# The positions actually worth reading: enough to see what's competed over,
+# few enough to stay fast and cheap, and matched to the ranks being targeted.
+_MAX_COMPETITORS = 5
+_GAP_MAX_CHARS = 400
+
 
 def _subject_line(country: str, category: str, provider: str) -> str:
     """One sentence describing the article's subject from the axes that are set.
@@ -139,21 +155,40 @@ def _subject_line(country: str, category: str, provider: str) -> str:
 
 
 def _research_prompt(keyword: str, country: str, category: str, provider: str = "") -> str:
-    """The tight research instruction — search, then return a small JSON."""
-    return f"""You are doing SEO research for one blog article.
+    """The competitor-research instruction: search, open real pages, find the gap."""
+    return f"""You are doing SEO competitor research for one blog article, for a \
+site that is going to try to outrank what is currently on page one.
 
 Topic: {keyword}
 {_subject_line(country, category, provider)}
 
-1. Search the web for the top-ranking pages on this topic.
-2. Look at how they are structured and what questions people ask.
+1. Search the web for this exact topic.
+2. From the results, take the ORGANIC pages ranking in positions 1-5 (skip ads
+   and anything that isn't a real result). Open each one with web_fetch and
+   read it — not just the search snippet.
+3. For each page you open, note its heading structure and roughly how long it
+   is.
+4. Work out two things from what you read:
+   - COMMON GROUND: the points nearly all of them cover. The new article must
+     cover these too, or it will look thin next to them.
+   - THE GAP: something several of them get wrong, leave vague, skip
+     entirely, or explain worse than this site's own data can. This is the
+     one or two things the new article should do that the competing pages do
+     not — a sharper worked example, a real rate table instead of a vague
+     range, a question none of them actually answer. Be specific to what you
+     actually read, not a generic claim.
+
+If you cannot open any pages (search fails, every fetch is blocked), say so in
+"gap" and set "pages_read" to 0 rather than guessing.
 
 Return ONLY a JSON object in a ```json fenced block with exactly these keys:
 {{
   "format": "one of: guide, list, tutorial, comparison, news",
-  "word_count_target": <integer, the typical length of the top results, 900-1800>,
-  "h2_topics": [<5-8 short H2 section titles the article should cover, as strings>],
-  "paa_questions": [<5-8 real questions people ask about this, as strings>]
+  "word_count_target": <integer, the typical length of the pages you read, 900-1800>,
+  "h2_topics": [<5-8 short H2 section titles: the common ground PLUS 1-2 that cover the gap>],
+  "paa_questions": [<5-8 real questions people ask about this, as strings>],
+  "gap": "<1-2 sentences: what the top pages miss and how this article should cover it instead>",
+  "pages_read": <integer, how many competitor pages you actually opened with web_fetch, 0-5>
 }}
 Do not add any commentary before or after the JSON block."""
 
@@ -193,6 +228,8 @@ def _fallback(keyword: str, country: str, category: str, provider: str = "") -> 
         word_count_target=_WC_DEFAULT,
         h2_topics=tuple(h2[:8]),
         paa_questions=(),
+        competitor_gap="",
+        pages_read=0,
     )
 
 
@@ -220,11 +257,21 @@ def _coerce(obj: dict, keyword: str, country: str, category: str, provider: str 
     if len(h2) < 3:
         h2 = _fallback(keyword, country, category, provider).h2_topics
 
+    gap = str(obj.get("gap", "")).strip()[:_GAP_MAX_CHARS]
+
+    try:
+        pages_read = int(obj.get("pages_read", 0))
+    except (TypeError, ValueError):
+        pages_read = 0
+    pages_read = max(0, min(_MAX_COMPETITORS, pages_read))
+
     return ResearchResult(
         format=fmt,
         word_count_target=wc,
         h2_topics=h2[:8],
         paa_questions=paa[:8],
+        competitor_gap=gap,
+        pages_read=pages_read,
     )
 
 
