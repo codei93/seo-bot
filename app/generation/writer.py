@@ -24,6 +24,7 @@ from ..models import ArticleContext, Draft, LinkContext, ResearchResult
 from . import keywords as keywords_mod
 from . import links as links_mod
 from . import prompts
+from . import quality
 from .keywords import filter_rate_lines
 from ..sites import Site
 from .references import Refs, refs_for
@@ -187,8 +188,8 @@ def generate_draft(
     refs: Refs | None = None,
     required_keywords: tuple[str, ...] = (),
     all_countries: tuple[str, ...] = (),
-) -> Draft:
-    """Run the write agent for one article and return a validated Draft.
+) -> tuple[Draft, tuple[str, ...]]:
+    """Run the write agent for one article and return (Draft, remaining_issues).
 
     Consumes the SERP *research*, the keyword *cluster*, and the *links* context
     built upstream. Does NOT use web_search (research already did). Three
@@ -201,6 +202,16 @@ def generate_draft(
     retries with a targeted nudge, and on the final pass any phrase the model
     still omitted is deterministically backfilled into a FAQ so none is ever
     dropped.
+
+    Once a structurally valid draft exists, `quality.evaluate` runs the
+    non-structural checks (facts grounding, keyword in the opening, banned
+    words, length, link counts). Any issue gets up to `quality.MAX_FIX_ATTEMPTS`
+    follow-up turns asking the model to rewrite and fix it, in the same
+    conversation. Returned `remaining_issues` is empty when the draft is clean
+    (either from the start or after fixing); otherwise it lists what's still
+    wrong so the caller can surface it rather than silently ship a flawed
+    draft — this stage never blocks the run, it only ever makes the result
+    more visible.
 
     *ctx* may carry no country (a provider-only or all-country post) and
     *category* may be None. In that case the allowed-country list handed to the
@@ -251,6 +262,16 @@ def generate_draft(
     )
     messages = [{"role": "user", "content": f"{system}\n\n{user}"}]
 
+    # Quality checks need the same kwargs _to_draft used, so a fix-round can
+    # re-validate a rewritten draft the same way. Bundled once to avoid an
+    # 8-argument call at every one of the three places that need it below.
+    quality_kwargs = dict(
+        refs=refs, site=site, link_ctx=links,
+        word_count_target=research.word_count_target, rate_lines=rate_lines,
+        fallback_cluster=fallback_cluster, allowed_urls=allowed,
+        required_keywords=required_keywords, category_required=category_scoped,
+    )
+
     attempts = 3
     last_err: Exception | None = None
     for attempt in range(attempts):
@@ -259,7 +280,7 @@ def generate_draft(
         min_faqs = 6 if attempt == 0 else prompts.MIN_FAQS
         text = llm.chat(cfg, messages, stage="write")
         try:
-            return _to_draft(
+            draft = _to_draft(
                 extract_json(text),
                 fallback_cluster=fallback_cluster,
                 allowed_urls=allowed,
@@ -269,32 +290,94 @@ def generate_draft(
             )
         except KeywordShortfall as err:
             last_err = err
-            if is_final:
-                # Model still dropped phrases after its retries — guarantee
-                # coverage deterministically by backfilling FAQs.
-                return _draft_with_backfilled_keywords(
-                    text, err.missing,
-                    ctx.country.name if ctx.country else None,
-                    cta=site.cta,
-                    fallback_cluster=fallback_cluster,
-                    allowed_urls=allowed,
-                    category_required=category_scoped,
-                )
-            messages.append({"role": "assistant", "content": text})
-            messages.append({"role": "user", "content": prompts.keywords_retry_nudge(err.missing)})
+            if not is_final:
+                messages.append({"role": "assistant", "content": text})
+                messages.append({"role": "user", "content": prompts.keywords_retry_nudge(err.missing)})
+                continue
+            # Model still dropped phrases after its retries — guarantee
+            # coverage deterministically by backfilling FAQs.
+            draft = _draft_with_backfilled_keywords(
+                text, err.missing,
+                ctx.country.name if ctx.country else None,
+                cta=site.cta,
+                fallback_cluster=fallback_cluster,
+                allowed_urls=allowed,
+                category_required=category_scoped,
+            )
+            return _fix_quality(cfg, messages, text, draft, min_faqs=min_faqs, **quality_kwargs)
         except FaqsShortfall as err:
             last_err = err
             messages.append({"role": "assistant", "content": text})
             messages.append({"role": "user", "content": prompts.FAQS_RETRY_NUDGE})
+            continue
         except ValueError as err:
             last_err = err
             messages.append({"role": "assistant", "content": text})
             messages.append({"role": "user", "content": prompts.JSON_RETRY_NUDGE})
+            continue
+        else:
+            return _fix_quality(cfg, messages, text, draft, min_faqs=min_faqs, **quality_kwargs)
 
     raise ValueError(
         f"Agent did not return a valid draft for {keywords_mod.subject(ctx)} "
         f"after {attempts} attempts: {last_err}"
     )
+
+
+
+def _fix_quality(
+    cfg: Config,
+    messages: list[dict],
+    text: str,
+    draft: Draft,
+    *,
+    refs: Refs,
+    site: Site,
+    link_ctx: LinkContext,
+    word_count_target: int,
+    rate_lines: tuple[str, ...],
+    fallback_cluster: tuple[str, ...],
+    allowed_urls: set[str],
+    min_faqs: int,
+    required_keywords: tuple[str, ...],
+    category_required: bool,
+) -> tuple[Draft, tuple[str, ...]]:
+    """Run quality.evaluate; if it finds issues, give the model up to
+    `quality.MAX_FIX_ATTEMPTS` follow-up turns (same conversation) to fix them.
+
+    *text* is the raw model output that produced *draft* — needed so the
+    follow-up turn's "assistant" message is the actual prior reply, not a
+    reconstruction of it. A fix round that fails to even parse structurally
+    stops the loop early and keeps the last good `draft`; that failure is not
+    re-raised, since a parse hiccup on a FIX turn is not worth losing an
+    otherwise-valid, if imperfect, draft over.
+    """
+    issues = quality.evaluate(
+        draft, refs=refs, site=site, link_ctx=link_ctx,
+        word_count_target=word_count_target, rate_lines=rate_lines,
+    )
+    for _ in range(quality.MAX_FIX_ATTEMPTS):
+        if not issues:
+            break
+        messages.append({"role": "assistant", "content": text})
+        messages.append({"role": "user", "content": quality.fix_nudge(issues)})
+        text = llm.chat(cfg, messages, stage="write")
+        try:
+            draft = _to_draft(
+                extract_json(text),
+                fallback_cluster=fallback_cluster,
+                allowed_urls=allowed_urls,
+                min_faqs=min_faqs,
+                required_keywords=required_keywords,
+                category_required=category_required,
+            )
+        except ValueError:
+            break
+        issues = quality.evaluate(
+            draft, refs=refs, site=site, link_ctx=link_ctx,
+            word_count_target=word_count_target, rate_lines=rate_lines,
+        )
+    return draft, issues
 
 
 def _draft_with_backfilled_keywords(

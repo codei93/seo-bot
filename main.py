@@ -286,7 +286,7 @@ def _generate_for_target(
     # 4. Write draft (no web_search — slow).
     _stage(4, "write draft", mark="…", detail="generating")
     try:
-        draft = writer.generate_draft(
+        draft, quality_issues = writer.generate_draft(
             cfg, ctx, category_names,
             site=site, category=category, keyword=target.keyword,
             research=serp, cluster=cluster, links=link_ctx, refs=refs,
@@ -311,7 +311,10 @@ def _generate_for_target(
             if not still_missing
             else f", {len(still_missing)} keyword(s) MISSING: {', '.join(still_missing)}"
         )
-    _stage(4, "write draft", detail=f"{words:,} words, {faq_note}, {n_int} int / {n_ext} ext links{kw_note}")
+    quality_note = f", {len(quality_issues)} quality issue(s) remain" if quality_issues else ", quality checks clean"
+    _stage(4, "write draft", detail=f"{words:,} words, {faq_note}, {n_int} int / {n_ext} ext links{kw_note}{quality_note}")
+    for issue in quality_issues:
+        print(f"    ! {issue}")
 
     # 5. Cover image (Unsplash, hero-only).
     cover = unsplash.fetch_cover(cfg, draft.image_query, *site.image_fallbacks)

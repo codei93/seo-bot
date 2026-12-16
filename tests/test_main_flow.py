@@ -300,3 +300,40 @@ def test_successful_research_surfaces_pages_read_and_reaches_the_writer(run, mon
     assert "fallback" not in out.split("research")[1].split("\n")[0]
     assert "COMPETITIVE EDGE" in run["prompts"][0]
     assert "vague duty range" in run["prompts"][0]
+
+
+# ── Step 5: quality auto-fix reporting ────────────────────────────────────────
+
+
+def test_thin_draft_reports_remaining_quality_issues_in_the_trace(run, capsys):
+    """The existing short _DRAFT fixture has real issues (too short, no links,
+    title not in its own opening) — the trace must say so, not claim it's clean."""
+    assert main_mod.main(_ARGS) == 0  # quality issues never block the run
+    out = capsys.readouterr().out
+    assert "quality issue(s) remain" in out
+    assert "below the" in out and "floor" in out  # the length issue, printed
+
+
+def test_clean_draft_shows_quality_checks_clean(run, monkeypatch, capsys):
+    links_md = (
+        "[home](https://acme.test) [blog](https://acme.test/blog) "
+        "[kenya](https://acme.test/c/ke) [KRA](https://www.kra.go.ke) "
+        "[WTO](https://www.wto.org) [WCO](https://www.wcoomd.org)"
+    )
+    lead = f"Import Duty on Electronics in Kenya is covered below. {links_md} "
+    content = lead + " ".join(["word"] * 1150)
+    clean_draft = dict(_DRAFT, content=content)
+
+    def _chat(cfg, messages, **kw):
+        run["llm_calls"] += 1
+        if kw.get("stage") == "research":
+            raise llm.LLMError("no search in tests")
+        return json.dumps(clean_draft)
+
+    monkeypatch.setattr(llm, "chat", _chat)
+    assert main_mod.main(_ARGS) == 0
+
+    out = capsys.readouterr().out
+    assert "quality checks clean" in out
+    # A clean draft costs no extra (fix-round) model calls: 1 research + 1 write.
+    assert run["llm_calls"] == 2

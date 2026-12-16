@@ -165,7 +165,7 @@ def test_generate_draft_backfills_persistently_missing_keyword(monkeypatch):
     # The model always returns the same draft, which is missing the 2nd phrase.
     monkeypatch.setattr(writer.llm, "chat", lambda cfg, messages, **kw: _model_output())
 
-    draft = writer.generate_draft(
+    draft, _issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
         site=_SITE, category="Electronics", keyword="Import Duty on Electronics in Kenya",
         research=_research(), cluster=list(required),
@@ -184,7 +184,7 @@ def test_generate_draft_no_backfill_when_model_complies(monkeypatch):
     required = ("do you pay import tax",)
     monkeypatch.setattr(writer.llm, "chat", lambda cfg, messages, **kw: _model_output())
 
-    draft = writer.generate_draft(
+    draft, _issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
         site=_SITE, category="Electronics", keyword="Import Duty on Electronics in Kenya",
         research=_research(), cluster=list(required),

@@ -97,11 +97,33 @@ Past that gate, the 6-stage pipeline (printed live):
                                        if search/every fetch fails)
   [4] write draft   generate_draft  → the model writes the article: title, meta,
                                        content, tldr, keyword_cluster, faqs[6-8],
-                                       grounded in the site's facts + brand voice
+                                       grounded in the site's facts + brand voice,
+                                       then auto-fixed against quality.evaluate
+                                       (facts grounding, keyword in the opening,
+                                       banned words, length, link counts) for up
+                                       to quality.MAX_FIX_ATTEMPTS extra turns
   [5] cover image   fetch_cover     → Unsplash hero for the draft's image_query
   [6] publish       publish_draft   → validate, fold TL;DR into the body, POST to
                                        the site's API (always a draft)
 ```
+
+**The draft is graded before it's sent, not just generated.** Once a
+structurally valid draft exists, `app/generation/quality.py` runs five checks
+that have nothing to do with JSON shape: does the exact title appear in the
+article's opening (the prompt already demands this; this is what verifies it
+happened); any word from the site's own banned-word list; is the body within
+80%-150% of the researched target length (a floor tighter than the ceiling,
+since thin is the bigger ranking risk); enough internal/external links;
+and — only when real rates were supplied — does any sentence mentioning a
+charge name (`site.vocab.charge_names`) state a percentage that isn't one of
+them, which would be an invented figure. Any issue found gets fed back to the
+model as one more turn in the same conversation, asking it to rewrite and fix
+it; a draft still has up to `quality.MAX_FIX_ATTEMPTS` (2) goes at this. A
+clean draft costs nothing extra — the checks only ever add calls when
+something is actually wrong. Nothing here blocks the run: a draft that's still
+imperfect after its fix attempts is still sent, with what's wrong listed in the
+trace, because the review step before publishing is a human reading the
+draft, not this check.
 
 **Research reads real competitor pages, not just snippets.** The agent is told
 to open the top 1-5 organic results with `web_fetch` and report back two
@@ -420,12 +442,20 @@ the LLM provider chain (`test_llm.py`), and the site layer:
   and how every response code is handled.
 - `test_ledger.py` — the keyword ledger: conflict detection across primary and
   secondary keywords, persistence, and malformed-file errors.
+- `test_quality.py` — each quality check in isolation, plus `evaluate` end to
+  end on a clean and a multi-issue draft.
+- `test_writer_quality.py` — the auto-fix loop inside `generate_draft`: a clean
+  draft costs exactly one model call, a fixable issue costs one more and comes
+  back clean, an unfixable one still returns (never raises) after the fix
+  budget, and a fix-round reply that fails to parse keeps the last good draft.
 - `test_main_flow.py` — the whole pipeline for a second, made-up site (proving
   nothing is hardwired to DutyPricing), plus the ledger gate end to end: a
   reused keyword is rejected before any model call, a successful publish is
   recorded and blocks an immediate retry, and a failed or dry-run attempt
-  never blocks one; and a successful competitor-research result reaching the
-  writer's prompt with `pages_read` visible in the trace.
+  never blocks one; a successful competitor-research result reaching the
+  writer's prompt with `pages_read` visible in the trace; and the quality
+  trace itself — issues reported for a thin draft, "quality checks clean" and
+  no extra model calls for a clean one.
 
 ```bash
 pytest

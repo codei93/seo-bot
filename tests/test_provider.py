@@ -282,7 +282,7 @@ def test_generate_draft_provider_only(monkeypatch):
         writer.llm, "chat", lambda cfg, messages, **kw: f"```json\n{json.dumps(_DRAFT_OBJ)}\n```"
     )
     ctx = ArticleContext(country=None, rate_lines=[], category_names=["Electronics"], provider=_ALI)
-    draft = writer.generate_draft(
+    draft, _issues = writer.generate_draft(
         None, ctx, ["Electronics"],
         site=_SITE, category=None, keyword="Does AliExpress charge import duty",
         research=_RESEARCH, cluster=["a", "b"], links=LinkContext(), refs=_REFS,
