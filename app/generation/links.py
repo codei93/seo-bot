@@ -3,9 +3,9 @@
 The brief requires 3–5 internal links and 2–3 external authoritative links per
 post. The bot has no in-repo routes — each site renders its own posts — so we
 build links *deterministically* from what the bot already holds: the site's
-link layout (`site.json`), the scope entities, the site's already-published
-posts (`data.json`), and a curated external allow-list
-(`sites/<id>/references/sources.md`). The exact URLs are handed to the writer;
+link layout (the site's own database row), the scope entities, the site's
+already-published posts (its facts file), and a curated external allow-list
+(its `sources` reference file). The exact URLs are handed to the writer;
 `validate_links` then strips anything the model emits that isn't on the supplied
 set, so a hallucinated slug can never ship a 404.
 """

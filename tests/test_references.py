@@ -1,21 +1,18 @@
 """Offline tests for the reference-file loader and its distilled accessors.
 
-Points the loader at the fixture references dir so the tests don't depend on the
-real brand files.
+Points the loader at the fixture reference files (not a real site's database
+row) so the tests don't depend on the real brand files.
 """
-
-from pathlib import Path
 
 import pytest
 
 from app.generation.references import Refs
-
-_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "references"
+from helpers import fixture_ref_locations
 
 
 @pytest.fixture
 def refs() -> Refs:
-    return Refs(_FIXTURES)
+    return Refs(fixture_ref_locations())
 
 
 def test_banned_words(refs):
@@ -56,11 +53,18 @@ def test_pick_opinion_topical(refs):
     assert "freight" in op.lower() or "carriage" in op.lower()
 
 
-def test_pick_story_returns_none_when_empty(tmp_path):
-    """An empty references dir yields None, not a crash."""
-    empty = Refs(tmp_path)
+def test_pick_story_returns_none_when_empty():
+    """A site with no reference rows at all yields None, not a crash."""
+    empty = Refs({})
     assert empty.pick_story("anything") is None
     assert empty.banned_words() == []
+
+
+def test_a_reference_pointing_at_a_missing_file_degrades_the_same_way(tmp_path):
+    """A row exists but the file it points to is gone — same graceful empty result."""
+    missing = Refs({"voice": str(tmp_path / "does-not-exist.md")})
+    assert missing.banned_words() == []
+    assert missing.voice_rules() == ""
 
 
 def test_pick_sources_country_then_global(refs):

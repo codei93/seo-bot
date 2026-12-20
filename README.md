@@ -2,17 +2,17 @@
 
 A Python bot that writes SEO blog drafts for one or more sites and sends them to
 each site's own API as **drafts** for human review. It was built for
-DutyPricing (import-tax articles for African markets); everything that is
-specific to a site now lives in a folder under `sites/`, so adding a site is
-adding a folder — not changing code.
+DutyPricing (import-tax articles for African markets); everything specific to
+a site is a row in the bot's own database, so adding a site is adding rows —
+not changing code.
 
 Per keyword, it runs a structured multi-stage pipeline: it builds a keyword
 cluster, gathers internal/external links, researches the top-ranking competitor
 pages with an **OpenClaw agent** (`web_search` + `web_fetch`), and writes a
 voice-matched article grounded in the
-site's **own facts** (`sites/<id>/data.json`) — with a TL;DR, a keyword cluster,
-and a 6–8 entry FAQ. It pulls a cover image from **Unsplash** and POSTs the
-result to the site's API endpoint, which saves it unpublished.
+site's **own facts** (its facts file — see *Sites* below) — with a TL;DR, a
+keyword cluster, and a 6–8 entry FAQ. It pulls a cover image from **Unsplash**
+and POSTs the result to the site's API endpoint, which saves it unpublished.
 
 You choose the keywords (for example from Google Keyword Planner and Search
 Console) and say what each post is about:
@@ -23,29 +23,25 @@ Console) and say what each post is about:
 
 ## Sites
 
-Each site is a folder:
-
-```
-sites/<id>/site.json      name, intro, voice scope, link layout, API endpoint
-sites/<id>/data.json      the site's facts: axes, quotable facts, published posts
-sites/<id>/references/    voice, banned words, stories, trusted source links
-sites/<id>/keywords.csv   every keyword (primary + secondary) ever used — built by the bot
-```
+Each site is three things in **the bot's own database** (`app/store.py` —
+MySQL in production, see *The bot's own database* below) plus two files it
+points at:
 
 | Piece | What it is | Docs |
 | --- | --- | --- |
-| `site.json` | Everything about the site's voice and shape: brand name, the writer's intro, topic scope, link patterns, cover-image fallbacks, API URL, and its own terminology for rates/charges/the worked-example formula (`vocab` — see `app/sites.py`'s `Vocab`). Secrets are **not** here. | `app/sites.py` |
-| `data.json` | The one uniform way every site gives the bot its facts. Anything not in here is not a fact the bot may state. | [`_docs/site-data.md`](_docs/site-data.md) |
+| a `sites` row | Everything about the site's voice and shape: brand name, the writer's intro, topic scope, link patterns, cover-image fallbacks, API URL, and its own terminology for rates/charges/the worked-example formula (`vocab` — see `app/sites.py`'s `Vocab`). Secrets are **not** here. Points at the two files below by path or URL. | `app/sites.py` |
+| its facts file (`about_file_path`) | The one uniform way every site gives the bot its facts. Anything not in here is not a fact the bot may state. A local path or an http(s) URL — manually prepared/uploaded, or exported (see DutyPricing below). | [`_docs/site-data.md`](_docs/site-data.md) |
+| `site_references` rows | One row per voice/sources/stories/opinions/humour/stats file, each pointing at a manually prepared `.md` (path or URL). | `app/generation/references.py` |
 | API endpoint | The one thing a site must build: accept a post, save it as a draft. | [`_docs/site-api.md`](_docs/site-api.md) |
-| `keywords.csv` | The site's keyword ledger — checked **before anything else** for every run. Not something you write; the bot appends to it after each confirmed publish. | `app/ledger.py` |
+| the `keywords` table | The site's keyword ledger — checked **before anything else** for every run. Not something you write by hand; the bot inserts into it after each confirmed publish. | `app/ledger.py` |
 
-The API token comes from the environment as `<SITE_ID>_API_TOKEN` (for
-DutyPricing: `DUTYPRICING_API_TOKEN`); `<SITE_ID>_API_URL` overrides the endpoint
+The API token comes from the environment as `<SLUG>_API_TOKEN` (for
+DutyPricing: `DUTYPRICING_API_TOKEN`); `<SLUG>_API_URL` overrides the endpoint
 for local testing.
 
 ### DutyPricing's three scope axes
 
-DutyPricing's `data.json` has three axes — country, category, provider — and a
+DutyPricing's facts file has three axes — country, category, provider — and a
 post can be scoped by any combination:
 
 | Scope | Example | Grounding |
@@ -60,10 +56,11 @@ prompt explicitly forbids stating any (including "typical" or "around X%"). It
 explains the landed-cost formula and sends the reader to the calculator instead.
 Its worked example uses clearly-labelled hypothetical rates.
 
-> The wording around those three axes (countries × categories × rates) is still
-> shaped for DutyPricing. Generalising it for a second kind of site is part of
-> onboarding that site. Brand, links, API, cover fallbacks and references are
-> already per site.
+> This country/category/provider axis model is intentionally DutyPricing-shaped
+> and not meant to be generalised further — it will only ever be used for
+> tax/duty-style sites. What *is* per site, and lives entirely in the database
+> row rather than in code, is everything about a site's own voice: brand,
+> links, API, cover fallbacks, terminology (`vocab`), and references.
 
 > The original design spec lives in [`_docs/seo-bot-plan.md`](_docs/seo-bot-plan.md);
 > the richer-pipeline upgrade is in
@@ -74,8 +71,8 @@ Its worked example uses clearly-labelled hypothetical rates.
 ## How it works
 
 ```
-load the site     sites/<id>/site.json  +  sites/<id>/data.json
-                  (a warning is printed if data.json is over 30 days old)
+load the site     its `sites` row  +  its facts file (about_file_path)
+                  (a warning is printed if the facts file is over 30 days old)
 
 per keyword target:
   [0] ledger check   REJECT immediately — no cluster, no research, no model
@@ -86,7 +83,7 @@ per keyword target:
 Past that gate, the 6-stage pipeline (printed live):
   [1] cluster       build_cluster or custom secondary   → 4-6 phrases
   [2] links         build_links     → 3-5 internal (site pages + its published
-                                       posts from data.json) + 2-3 external
+                                       posts from the facts file) + 2-3 external
                                        (allow-list) — exact URLs, no hallucination
   [3] research      research_serp   → OpenClaw agent: web_search, then
                                        web_fetch the top 1-5 ORGANIC results
@@ -136,12 +133,12 @@ same deterministic template as before — the run is never blocked on it, but
 the trace line makes a degraded (no-competitor-data) run visible.
 
 The niche is enforced in the **prompt** (allowed countries/categories come from
-`data.json`, the topic scope from `site.json`) and **post-filtered** before
-sending (a draft whose category isn't one the site carries is rejected — unless
-the post was never category-scoped, where an empty category is the contract being
-met). A draft with no country, category, *and* provider is rejected outright: it
-would be filed nowhere. The percentages come from `data.json`, not the model —
-research only adds freshness.
+the facts file, the topic scope from the site's own row) and **post-filtered**
+before sending (a draft whose category isn't one the site carries is rejected —
+unless the post was never category-scoped, where an empty category is the
+contract being met). A draft with no country, category, *and* provider is
+rejected outright: it would be filed nowhere. The percentages come from the
+facts file, not the model — research only adds freshness.
 
 Every stage takes the scope axes as optional, and the prompts are assembled from
 only the axes that are set. A missing axis is *omitted* rather than sent as an
@@ -155,34 +152,38 @@ cluster falls back to the Python one, a missing TL;DR is derived from the body,
 FAQs accept ≥3 on the retry pass), and every fallback is surfaced in the progress
 trace.
 
-**Brand voice** comes from `sites/<id>/references/*.md` (voice, banned words, the
-"AI tells" checklist, brand facts, a story/opinion bank, and the external-link
-allow-list). The loader injects *distilled* rules into the prompt — never whole
-files — to respect the model's token budget. Edit those files to tune the voice;
-no code change needed. `stats.md` needs two sections, `## About the site` and
-`## Key facts`.
+**Brand voice** comes from the site's `site_references` rows (voice, banned
+words, the "AI tells" checklist, brand facts, a story/opinion bank, and the
+external-link allow-list — each a manually prepared `.md` file, local or
+remote). The loader injects *distilled* rules into the prompt — never whole
+files — to respect the model's token budget. Edit a file (and re-seed, or edit
+its row, if the path changed) to tune the voice; no code change needed.
+`stats.md` needs two sections, `## About the site` and `## Key facts`.
 
 **Links** are deterministic: internal URLs are built from the site's link layout
-and the posts listed in `data.json` (so they're guaranteed real), external URLs
-come only from `references/sources.md`. Anything the model links to that isn't on
-the supplied set is stripped before sending. A provider-only post has no country
-page to link to, so its related links come from other posts about the same
-provider, and its external sources are the `## Global` allow-list entries rather
-than one country's revenue authority.
+and the posts listed in its facts file (so they're guaranteed real), external
+URLs come only from its `sources` reference file. Anything the model links to
+that isn't on the supplied set is stripped before sending. A provider-only post
+has no country page to link to, so its related links come from other posts
+about the same provider, and its external sources are the `## Global`
+allow-list entries rather than one country's revenue authority.
 
 **Drafts only.** The payload has no publish flag and the endpoint must save the
 post unpublished, so a bug in the bot can never put a post live. Publishing
 happens on the site, after review.
 
-**No keyword is ever written twice, in either role.** `sites/<id>/keywords.csv`
-is one flat table — one row per keyword, tagged `primary` or `secondary` — not
-a packed list buried inside each primary keyword's row. That shape is what
-makes the check both correct and cheap: a new primary keyword is rejected if
-it collides with *any* past keyword, whether that keyword was itself used as a
+**No keyword is ever written twice, in either role.** The `keywords` table
+(in the bot's own database) is one flat table — one row per keyword, tagged
+`primary` or `secondary` and linked to its post by a real foreign key — not a
+packed list buried inside each primary keyword's row. That shape is what makes
+the check both correct and cheap: a new primary keyword is rejected if it
+collides with *any* past keyword, whether that keyword was itself used as a
 primary or as a secondary, and the same rule applies to a new secondary
-keyword. A keyword is only ever marked used once the site's API has confirmed
-the post was actually saved — a rejected draft, a failed send, or a dry-run
-never blocks a later retry.
+keyword. A unique constraint on the same column also means two runs racing on
+the same keyword fail safely at the database rather than silently
+double-writing it. A keyword is only ever marked used once the site's API has
+confirmed the post was actually saved — a rejected draft, a failed send, or a
+dry-run never blocks a later retry.
 
 ---
 
@@ -280,12 +281,58 @@ Fill `.env`:
 
 | Key | Where to get it |
 | --- | --- |
+| `DATABASE_URL` | the bot's own database — see *The bot's own database* below |
 | `SUPABASE_URL` | *export only* — value of `NEXT_PUBLIC_SUPABASE_URL` in `../client/.env.local` |
 | `SUPABASE_SERVICE_ROLE_KEY` | *export only* — value of `SUPABASE_SERVICE_ROLE_KEY` in `../client/.env.local` |
 | `OPENCLAW_GATEWAY_URL` | host:port from `openclaw gateway` (e.g. `http://127.0.0.1:18789`) |
 | `OPENCLAW_GATEWAY_TOKEN` | the `gateway.auth.token` you set in step 3 |
 | `UNSPLASH_ACCESS_KEY` | https://unsplash.com/developers → your app → Access Key |
-| `DUTYPRICING_API_TOKEN` | the bearer token DutyPricing's endpoint expects (see [`_docs/site-api.md`](_docs/site-api.md)); `<SITE_ID>_API_TOKEN` for any other site |
+| `DUTYPRICING_API_TOKEN` | the bearer token DutyPricing's endpoint expects (see [`_docs/site-api.md`](_docs/site-api.md)); `<SLUG>_API_TOKEN` for any other site |
+
+---
+
+## The bot's own database
+
+Sites, their reference-file locations, and the keyword ledger live in the
+bot's **own** database (`app/store.py`) — never a target site's. Production
+uses MySQL via SQLAlchemy; tests use in-memory SQLite (same schema, same
+queries — see that file's docstring for the one difference that's handled
+automatically: SQLite needs `PRAGMA foreign_keys=ON` per connection, which
+MySQL/InnoDB enforces natively).
+
+Three tables:
+
+| Table | Holds | Written by |
+| --- | --- | --- |
+| `sites` | One row per site — the same fields `site.json` used to hold (name, intro, links, vocab, api_url, `about_file_path`, `data_source`). | An operator / `app/seed_site.py` / a future admin panel |
+| `site_references` | One row per (site, reference kind) — `file_path` is a local path or an http(s) URL. | Same as above |
+| `keywords` | Every keyword ever used per site, linked to its post by a real foreign key. | The bot itself, via `app/ledger.py` |
+
+```bash
+createdb seo_bot   # or: CREATE DATABASE seo_bot; on MySQL
+# DATABASE_URL=mysql+pymysql://user:password@localhost/seo_bot
+```
+
+The bot creates the tables itself on first use (`store.ensure_schema`, a plain
+`CREATE TABLE IF NOT EXISTS` — safe to call on every run) — no separate
+migration step. It has full read/write rights on all three tables; there's no
+reduced-permission mode, since it's the bot's own database.
+
+**Seeding a site from files:** `sites/dutypricing/{site.json,references/}` are
+kept in this repo as a version-controlled, reviewable source for DutyPricing's
+own config (not read by the bot directly anymore). Load them into the database
+with:
+
+```bash
+python3 -m app.seed_site --config sites/dutypricing/site.json \
+    --references-dir sites/dutypricing/references \
+    --about-file-path sites/dutypricing/data.json
+```
+
+Re-running it after an edit updates the existing row rather than duplicating
+it. An admin panel (or hand-written SQL) can populate `sites` and
+`site_references` directly instead — `seed_site.py` is a convenience, not the
+only way in.
 
 ---
 
@@ -339,39 +386,40 @@ competitor-reading step replaces agent search.
 
 Nothing is generated or sent until the keyword gate passes. If `--keyword
 "Kenya electronics duty"` (or any of its `--secondary-keywords`) is already in
-`sites/<id>/keywords.csv`, the target is rejected with a message naming exactly
-what it collided with and whether that was a primary or secondary keyword of a
-past post:
+the `keywords` table for this site, the target is rejected with a message
+naming exactly what it collided with and whether that was a primary or
+secondary keyword of a past post:
 
 ```
 → 'Kenya electronics duty' — REJECTED, not generating
   ✗ 'Kenya electronics duty' was already used as a published post's primary keyword on 2026-12-01 (https://dutypricing.com/en/blog/kenya-electronics-duty)
 ```
 
-The file is append-only and the bot writes it; you don't need to maintain it
-by hand, though you can inspect it (it's a plain CSV) to see what's already
-been covered for a site.
+You don't maintain this table by hand — the bot inserts into it after each
+confirmed publish — though you can query it directly (plain SQL) to see what's
+already been covered for a site.
 
 ## Adding a site
 
-1. Create `sites/<id>/site.json` (copy `sites/dutypricing/site.json`; `id` must
-   match the folder name).
-2. Create `sites/<id>/data.json` — by hand for a site without a database
-   ([format](_docs/site-data.md)), or via an exporter for one with a database.
-3. Create `sites/<id>/references/` with at least `voice.md` and `sources.md`
-   (copy DutyPricing's as a starting point).
-4. Build the site's API endpoint ([spec](_docs/site-api.md)) and set
-   `<ID>_API_TOKEN` in `.env`.
-5. Check it end to end without sending anything:
-   `python3 main.py --site <id> --dry-run --keyword "..." --country ...`
+1. Add a `sites` row and its `site_references` rows — either with
+   [`app/seed_site.py`](#the-bots-own-database) from a `site.json`-shaped file
+   plus a references folder (copy `sites/dutypricing/` as a starting point),
+   or directly (an admin panel, hand-written SQL).
+2. Give it a facts file — by hand for a site without a database
+   ([format](_docs/site-data.md)), or via an exporter for one with a database
+   — and point `about_file_path` at it (local path or URL).
+3. Build the site's API endpoint ([spec](_docs/site-api.md)) and set
+   `<SLUG>_API_TOKEN` in `.env`.
+4. Check it end to end without sending anything:
+   `python3 main.py --site <slug> --dry-run --keyword "..." --country ...`
 
 ## DutyPricing setup
 
-DutyPricing's facts live in Supabase, so `data.json` is generated from it. This
-is the only step that needs the Supabase service-role key:
+DutyPricing's facts live in Supabase, so its facts file is generated from it.
+This is the only step that needs the Supabase service-role key:
 
 ```bash
-python3 -m app.export_data --site dutypricing      # writes sites/dutypricing/data.json
+python3 -m app.export_data --site dutypricing      # writes to its about_file_path
 ```
 
 Run it again whenever rates change or new posts go live (the bot warns when the
@@ -428,20 +476,30 @@ is reported as a skip, not an error.
 
 ## Tests
 
-Offline unit tests (no network / DB) cover slug generation, read-time, category
-resolution, JSON-draft parsing (incl. FAQs / TL;DR / cluster coercion + link
-stripping), SERP-research parsing and fallback, the reference loader, the keyword
-cluster, link building/validation, the three scope axes (`test_provider.py`),
-the LLM provider chain (`test_llm.py`), and the site layer:
+Offline unit tests cover slug generation, read-time, category resolution,
+JSON-draft parsing (incl. FAQs / TL;DR / cluster coercion + link stripping),
+SERP-research parsing and fallback, the reference loader, the keyword cluster,
+link building/validation, the three scope axes (`test_provider.py`), the LLM
+provider chain (`test_llm.py`), and the database-backed site layer — all
+against **in-memory SQLite** (via `app/store.py`), never a real MySQL server or
+network call:
 
-- `test_sites.py` — site profile loading and validation, API settings from the environment.
-- `test_facts.py` — `data.json` parsing, validation, lookup and freshness.
+- `test_store.py` — the schema and CRUD helpers themselves: idempotent
+  `ensure_schema`, JSON column round-trips, and `ON DELETE CASCADE` from a site
+  to both its references and its keywords.
+- `test_sites.py` — site profile loading and validation from a `sites` row,
+  API settings from the environment.
+- `test_seed_site.py` — loading a `site.json`-shaped file (+ references folder)
+  into the database, including the real committed DutyPricing files.
+- `test_facts.py` — facts-file parsing, validation, lookup and freshness, local
+  and remote (`about_file_path` as a path or an http(s) URL).
 - `test_export_data.py` — the DutyPricing exporter, including a round trip that
   proves the exported file yields the same rate lines as the old database path.
 - `test_publish_api.py` — the wire contract with a site's endpoint: headers, body,
   and how every response code is handled.
 - `test_ledger.py` — the keyword ledger: conflict detection across primary and
-  secondary keywords, persistence, and malformed-file errors.
+  secondary keywords, cross-site isolation, the unique constraint catching a
+  write race, and cascading deletes.
 - `test_quality.py` — each quality check in isolation, plus `evaluate` end to
   end on a clean and a multi-issue draft.
 - `test_writer_quality.py` — the auto-fix loop inside `generate_draft`: a clean

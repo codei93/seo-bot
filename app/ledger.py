@@ -1,25 +1,28 @@
 """Per-site record of used keywords — the gate that runs before anything else.
 
-Every keyword a site has ever published under is recorded here, in
-``sites/<id>/keywords.csv``, and checked **before any generation work starts**:
-no cluster, no research, no model call, no site request. If the keyword — or
-any of its secondary keywords — was already used on this site, the target is
-rejected outright with a clear message naming what it collided with.
+Every keyword a site has ever published under is recorded in the ``keywords``
+table of the bot's own database (`app/store.py`) and checked **before any
+generation work starts**: no cluster, no research, no model call, no site
+request. If the keyword — or any of its secondary keywords — was already used
+on this site, the target is rejected outright with a clear message naming
+what it collided with.
 
 **Secondary keywords share the same "used" pool as primary keywords.** The
-file is one flat table, one row per keyword regardless of which role it
-played, rather than a comma-packed list tucked inside a primary keyword's row:
+table is one row per keyword regardless of which role it played, linked by a
+real foreign key rather than a packed list or a duplicated text column:
 
-    keyword,kind,primary_keyword,post_url,published_at
-    kenya electronics duty,primary,,https://dutypricing.com/en/blog/x,2026-12-01
-    electronics vat kenya,secondary,kenya electronics duty,https://dutypricing.com/en/blog/x,2026-12-01
+    id  site_slug     keyword                  kind       parent_keyword_id  post_url              published_at
+    1   dutypricing   kenya electronics duty    primary    NULL               https://.../x         2026-12-01
+    2   dutypricing   electronics vat kenya     secondary  1                  https://.../x         2026-12-01
 
-That shape is what makes the check correct and cheap: looking up "has this
-exact phrase been used, in any role, on any past post" is one dictionary
-lookup against one normalised column, with no per-row parsing of a packed
-list. It also means a future primary keyword can't collide with a phrase that
-was only ever used as someone else's secondary keyword, and vice versa — the
-two are not separate namespaces.
+That shape is what makes the check both correct and cheap: "has this exact
+phrase been used, in any role, on any past post" is one indexed lookup against
+``(site_slug, keyword_normalized)``, with no per-row parsing of a packed list.
+It also means a future primary keyword can't collide with a phrase that was
+only ever used as someone else's secondary keyword, and vice versa — the two
+are not separate namespaces. A unique constraint on that same pair means two
+concurrent runs racing on the same keyword fail safely at the database rather
+than silently double-writing it, which a flat file could never guarantee.
 
 A keyword only ever gets recorded **after** the site's API has confirmed the
 post was saved (see `main.py`): a rejected, failed, or dry-run attempt never
@@ -28,24 +31,24 @@ marks anything as used, so it stays free to retry.
 
 from __future__ import annotations
 
-import csv
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
-from pathlib import Path
+from datetime import date
 from typing import Iterable
 
-from .generation.keywords import normalize
+import sqlalchemy as sa
+from sqlalchemy.engine import Engine
 
-_FIELDS = ("keyword", "kind", "primary_keyword", "post_url", "published_at")
+from . import store
+from .generation.keywords import normalize
 
 
 class LedgerError(RuntimeError):
-    """Raised when a site's keywords.csv exists but is malformed."""
+    """Raised when the keyword ledger cannot be read or written."""
 
 
 @dataclass(frozen=True)
 class LedgerEntry:
-    """One used keyword, as recorded on disk."""
+    """One used keyword, as recorded in the database."""
 
     keyword: str            # original text, as first submitted
     kind: str                # "primary" | "secondary"
@@ -73,20 +76,18 @@ class Conflict:
 
 
 class KeywordLedger:
-    """All keywords used on one site, loaded once and updated as the run proceeds.
+    """A live view over one site's rows in the ``keywords`` table.
 
-    Keeping one instance alive across an entire run (rather than re-reading the
-    file per keyword) is what makes two keywords given in the *same* invocation
-    correctly conflict with each other too: `record` updates this instance
-    immediately, before the next target is checked.
+    Unlike the earlier file-backed version, there is no in-process cache to
+    keep in sync: every `conflicts()` call reads the database directly, so two
+    targets in the same run (or two separate bot processes) see each other's
+    `record()`s immediately and correctly — the database is the single source
+    of truth, not this object.
     """
 
-    def __init__(self, path: Path, entries: tuple[LedgerEntry, ...] = ()):
-        self.path = path
-        self._entries: list[LedgerEntry] = list(entries)
-        self._by_norm: dict[str, LedgerEntry] = {
-            normalize(e.keyword): e for e in entries
-        }
+    def __init__(self, engine: Engine, site_slug: str):
+        self.engine = engine
+        self.site_slug = site_slug
 
     def conflicts(self, keyword: str, secondary_keywords: Iterable[str] = ()) -> list[Conflict]:
         """Every requested phrase (primary + secondary) already used on this site.
@@ -98,19 +99,41 @@ class KeywordLedger:
         primary and secondary by mistake) are not conflicts with each other —
         only with history.
         """
-        found: list[Conflict] = []
-        seen_this_request: set[str] = set()
         candidates: list[tuple[str, str]] = [("primary", keyword)]
         candidates += [("secondary", s) for s in secondary_keywords]
-        for kind, text in candidates:
-            norm = normalize(text)
-            if not norm or norm in seen_this_request:
-                continue
-            seen_this_request.add(norm)
-            existing = self._by_norm.get(norm)
-            if existing is not None:
-                found.append(Conflict(requested=text, requested_kind=kind, matched=existing))
+
+        found: list[Conflict] = []
+        seen: set[str] = set()
+        try:
+            with self.engine.connect() as conn:
+                for kind, text in candidates:
+                    norm = normalize(text)
+                    if not norm or norm in seen:
+                        continue
+                    seen.add(norm)
+                    row = conn.execute(
+                        sa.select(store.keywords).where(
+                            store.keywords.c.site_slug == self.site_slug,
+                            store.keywords.c.keyword_normalized == norm,
+                        )
+                    ).mappings().first()
+                    if row is not None:
+                        found.append(Conflict(requested=text, requested_kind=kind, matched=self._entry(conn, row)))
+        except sa.exc.SQLAlchemyError as err:
+            raise LedgerError(f"Could not check the keyword ledger for {self.site_slug!r}: {err}") from err
         return found
+
+    def _entry(self, conn: sa.Connection, row) -> LedgerEntry:
+        """Build a `LedgerEntry` from a `keywords` row, resolving its parent's text."""
+        primary_keyword = ""
+        if row["kind"] == "secondary" and row["parent_keyword_id"] is not None:
+            primary_keyword = conn.execute(
+                sa.select(store.keywords.c.keyword).where(store.keywords.c.id == row["parent_keyword_id"])
+            ).scalar() or ""
+        return LedgerEntry(
+            keyword=row["keyword"], kind=row["kind"], primary_keyword=primary_keyword,
+            post_url=row["post_url"] or "", published_at=row["published_at"] or "",
+        )
 
     def record(
         self,
@@ -120,71 +143,52 @@ class KeywordLedger:
         *,
         published_at: str = "",
     ) -> None:
-        """Append *keyword* and its secondary keywords as now used.
+        """Insert *keyword* and its secondary keywords as now used.
 
         Call only once the site's API has actually confirmed the post was
-        saved. Updates this instance immediately (so the very next target in
-        the same run sees it) and appends the new rows to the CSV on disk.
+        saved. All rows are inserted in one transaction, so a crash partway
+        through never leaves a primary keyword recorded with some of its
+        secondary keywords missing.
         """
         published_at = published_at or date.today().isoformat()
-        new_entries: list[LedgerEntry] = []
-        seen = {normalize(keyword)} if normalize(keyword) else set()
-        new_entries.append(
-            LedgerEntry(keyword=keyword, kind="primary", primary_keyword="",
-                        post_url=post_url, published_at=published_at)
-        )
-        for s in secondary_keywords:
-            norm = normalize(s)
-            if not norm or norm in seen:
-                continue
-            seen.add(norm)
-            new_entries.append(
-                LedgerEntry(keyword=s, kind="secondary", primary_keyword=keyword,
-                            post_url=post_url, published_at=published_at)
-            )
+        norm_primary = normalize(keyword)
+        seen = {norm_primary} if norm_primary else set()
+        try:
+            with self.engine.begin() as conn:
+                result = conn.execute(
+                    sa.insert(store.keywords).values(
+                        site_slug=self.site_slug, keyword=keyword, keyword_normalized=norm_primary,
+                        kind="primary", parent_keyword_id=None,
+                        post_url=post_url, published_at=published_at,
+                    )
+                )
+                primary_id = result.inserted_primary_key[0]
 
-        self._entries.extend(new_entries)
-        for e in new_entries:
-            self._by_norm[normalize(e.keyword)] = e
-        _append(self.path, new_entries)
+                rows = []
+                for s in secondary_keywords:
+                    norm = normalize(s)
+                    if not norm or norm in seen:
+                        continue
+                    seen.add(norm)
+                    rows.append({
+                        "site_slug": self.site_slug, "keyword": s, "keyword_normalized": norm,
+                        "kind": "secondary", "parent_keyword_id": primary_id,
+                        "post_url": post_url, "published_at": published_at,
+                    })
+                if rows:
+                    conn.execute(sa.insert(store.keywords), rows)
+        except sa.exc.SQLAlchemyError as err:
+            raise LedgerError(f"Could not record keyword {keyword!r} for {self.site_slug!r}: {err}") from err
 
     def __len__(self) -> int:
-        return len(self._entries)
+        with self.engine.connect() as conn:
+            return conn.execute(
+                sa.select(sa.func.count())
+                .select_from(store.keywords)
+                .where(store.keywords.c.site_slug == self.site_slug)
+            ).scalar_one()
 
 
-def load_ledger(path: Path) -> KeywordLedger:
-    """Load a site's keyword history, or start empty if it has none yet."""
-    if not path.is_file():
-        return KeywordLedger(path, ())
-    try:
-        with path.open(newline="", encoding="utf-8") as f:
-            rows = list(csv.DictReader(f))
-    except OSError as err:
-        raise LedgerError(f"Cannot read {path}: {err}") from err
-
-    entries: list[LedgerEntry] = []
-    for i, row in enumerate(rows):
-        missing = [f for f in _FIELDS if f not in row]
-        if missing:
-            raise LedgerError(f"{path}: row {i + 2} is missing column(s): {', '.join(missing)}.")
-        if not row["keyword"].strip():
-            raise LedgerError(f"{path}: row {i + 2} has an empty keyword.")
-        if row["kind"] not in ("primary", "secondary"):
-            raise LedgerError(f"{path}: row {i + 2} has an invalid kind {row['kind']!r}.")
-        entries.append(LedgerEntry(**{k: row[k] for k in _FIELDS}))
-    return KeywordLedger(path, tuple(entries))
-
-
-def _append(path: Path, entries: list[LedgerEntry]) -> None:
-    """Append *entries* to the CSV, writing the header first if the file is new."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    is_new = not path.is_file() or path.stat().st_size == 0
-    with path.open("a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=_FIELDS)
-        if is_new:
-            writer.writeheader()
-        for e in entries:
-            writer.writerow({
-                "keyword": e.keyword, "kind": e.kind, "primary_keyword": e.primary_keyword,
-                "post_url": e.post_url, "published_at": e.published_at,
-            })
+def load_ledger(engine: Engine, site_slug: str) -> KeywordLedger:
+    """A `KeywordLedger` over *site_slug*'s rows. Cheap — no I/O happens here."""
+    return KeywordLedger(engine, site_slug)

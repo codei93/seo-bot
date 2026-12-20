@@ -36,11 +36,11 @@ from app.models import (
 )
 from app import publish as publish_mod
 from app.publish import build_payload, publish_draft
-from helpers import make_site
+from helpers import fixture_ref_locations, make_site
 
 _FIXTURES = Path(__file__).resolve().parent / "fixtures" / "references"
 _SITE = make_site()
-_REFS = Refs(_FIXTURES)
+_REFS = Refs(fixture_ref_locations())
 _KE = Country(id="ke", name="Kenya", code="KE", currency_code="KES", de_minimis_usd=100)
 _ALI = Provider(id="ali", name="AliExpress", base_url="https://aliexpress.com")
 _CATS = [

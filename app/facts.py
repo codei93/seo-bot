@@ -1,4 +1,4 @@
-"""A site's facts, read one uniform way: `sites/<id>/data.json`.
+"""A site's facts, read one uniform way regardless of where the file lives.
 
 Every site — DutyPricing included — gives the pipeline the same three things
 before a word is written:
@@ -39,7 +39,10 @@ A site with no database writes this file by hand (``axes`` may be empty and a
 fact's ``scope`` may be ``{}`` for facts that apply everywhere). For DutyPricing
 it is generated from Supabase by ``python -m app.export_data``.
 
-`app/sites.py` says where the file lives; this module only reads and queries it.
+Where the file actually lives — a local path, or an http(s) URL if it's hosted
+elsewhere — is `sites.about_file_path` in the bot's own database (`app/sites.py`
+resolves it onto `Site.about_file_path`); this module only reads and queries
+its *content*, via `app/remote_file.py`.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from .models import Category, Country, Provider
+from .remote_file import FetchError, fetch_text
 from .sites import Site
 
 SCHEMA_VERSION = 1
@@ -196,20 +200,27 @@ def empty_data(site_id: str = "") -> SiteData:
 
 
 def load_data(site: Site) -> SiteData:
-    """Read and validate ``sites/<id>/data.json`` for *site*."""
-    path = site.data_path
-    if not path.is_file():
-        how = (
-            f"Generate it with: python -m app.export_data --site {site.id}"
-            if site.data_source
-            else "Write it by hand (see _docs/site-data.md)."
-        )
-        raise DataError(f"No data file for site {site.id!r}: {path} does not exist. {how}")
+    """Read and validate *site*'s facts file (``sites.about_file_path``)."""
+    location = site.about_file_path
+    how = (
+        f"Generate it with: python -m app.export_data --site {site.id}"
+        if site.data_source
+        else "Write it by hand (see _docs/site-data.md) and set about_file_path on the site row."
+    )
+    if not location:
+        raise DataError(f"No facts file configured for site {site.id!r}. {how}")
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as err:
-        raise DataError(f"Cannot read {path}: {err}") from err
-    return parse_data(raw, site.id, source=str(path))
+        text = fetch_text(location)
+    except FetchError as err:
+        # The row points somewhere, but there's nothing there yet — the common
+        # case is simply "the exporter hasn't run yet", so repeat the same
+        # guidance rather than leaving the operator to work out why.
+        raise DataError(f"Cannot read {location}: {err}. {how}") from err
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError as err:
+        raise DataError(f"Cannot parse {location}: {err}") from err
+    return parse_data(raw, site.id, source=location)
 
 
 def parse_data(raw: Any, site_id: str, *, source: str = "data.json") -> SiteData:

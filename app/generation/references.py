@@ -1,35 +1,44 @@
 """Loads the brand-voice reference files and exposes distilled rules.
 
-The `sites/<id>/references/*.md` files are a site's writing guardrails (voice, banned
-words, the "AI tells" checklist, brand facts, a story/opinion bank, and the
-external-link allow-list). They are written for humans, but the prompt is built
-for a *weak* model on a tight token budget — so this module never dumps a whole
-file into a prompt. It parses each file once and exposes short, char-capped
-accessors that return exactly the distilled rule strings the prompts need.
+A site's reference files — voice, banned words, the "AI tells" checklist,
+brand facts, a story/opinion bank, and the external-link allow-list — are its
+writing guardrails. Each one is a manually prepared ``.md`` file, located by
+one row in the `site_references` database table per (site, kind); `Site.reference_paths`
+is that lookup already resolved to ``{kind: path_or_url}`` (see `app/sites.py`).
+These files are written for humans, but the prompt is built for a *weak* model
+on a tight token budget — so this module never dumps a whole file into a
+prompt. It parses each file once and exposes short, char-capped accessors that
+return exactly the distilled rule strings the prompts need.
 
-Pure file I/O + string parsing, no network: every accessor is offline-testable.
-Each site has its own references dir (`Site.references_dir`); `refs_for(site)`
-returns the cached loader for it. Point `Refs` at a fixture directory in tests.
+Every accessor is offline-testable: construct a `Refs` with a plain
+``{kind: path}`` dict (a fixture directory's files, in tests) instead of going
+through the database. `refs_for(site)` is what the pipeline actually calls —
+it resolves each file via `app/remote_file.py` (local path or http(s) URL) and
+caches the result for the process. A reference kind with no row, or whose file
+can't be fetched, degrades to "" rather than crashing — a site that hasn't set
+up every reference yet still writes, just without that one's rules.
 """
 
 from __future__ import annotations
 
 import re
 from functools import lru_cache
-from pathlib import Path
+from typing import Mapping
 
 from ..models import Link
+from ..remote_file import FetchError, fetch_text
 from ..sites import Site
 
 # Hard cap per accessor so prompt growth stays bounded on a small model.
 _CAP = 600
 
 
-def _read(dir_path: Path, name: str) -> str:
-    """Read one reference file, or '' if it's missing (degrade, don't crash)."""
+def _read(locations: Mapping[str, str], kind: str) -> str:
+    """Read one reference file by kind, or '' if missing/unreadable (degrade, don't crash)."""
+    location = locations.get(kind, "")
     try:
-        return (dir_path / name).read_text(encoding="utf-8")
-    except OSError:
+        return fetch_text(location)
+    except FetchError:
         return ""
 
 
@@ -61,20 +70,20 @@ class Refs:
     methods return short strings/lists safe to drop straight into a prompt.
     """
 
-    def __init__(self, dir_path: Path | str):
-        self.dir = Path(dir_path)
+    def __init__(self, locations: Mapping[str, str]):
+        self.locations = dict(locations)
         self._cache: dict[str, str] = {}
 
-    def _file(self, name: str) -> str:
-        if name not in self._cache:
-            self._cache[name] = _read(self.dir, name)
-        return self._cache[name]
+    def _file(self, kind: str) -> str:
+        if kind not in self._cache:
+            self._cache[kind] = _read(self.locations, kind)
+        return self._cache[kind]
 
     # ── Voice ────────────────────────────────────────────────────────────────
 
     def banned_words(self) -> list[str]:
         """The 'Words never used' list, flattened to lowercase phrases."""
-        body = _section(self._file("voice.md"), "Words never used")
+        body = _section(self._file("voice"), "Words never used")
         if not body:
             return []
         # The list is comma/newline separated prose; split on commas and newlines.
@@ -89,17 +98,17 @@ class Refs:
 
     def ai_tells(self) -> str:
         """The 'Tells that it's AI-written' checklist, condensed and capped."""
-        body = _section(self._file("voice.md"), "Tells that it's AI-written (delete on sight)")
+        body = _section(self._file("voice"), "Tells that it's AI-written (delete on sight)")
         if not body:
-            body = _section(self._file("voice.md"), "Tells that it's AI-written")
+            body = _section(self._file("voice"), "Tells that it's AI-written")
         # Collapse bullets into a compact one-paragraph reminder.
         bullets = [b.strip("-* ").strip() for b in body.splitlines() if b.strip().startswith(("-", "*"))]
         return _cap("; ".join(bullets))
 
     def voice_rules(self) -> str:
         """Compact tone + formatting rules for the system prompt."""
-        tone = _section(self._file("voice.md"), "Tone rules")
-        fmt = _section(self._file("voice.md"), "Formatting rules")
+        tone = _section(self._file("voice"), "Tone rules")
+        fmt = _section(self._file("voice"), "Formatting rules")
         bullets = []
         for body in (tone, fmt):
             bullets += [b.strip("-* ").strip() for b in body.splitlines() if b.strip().startswith(("-", "*"))]
@@ -107,7 +116,7 @@ class Refs:
 
     def humour_rules(self) -> str:
         """The deadpan/restraint rules, capped."""
-        body = _section(self._file("humour.md"), "Rules")
+        body = _section(self._file("humour"), "Rules")
         bullets = [b.strip("-* ").strip() for b in body.splitlines() if b.strip().startswith(("-", "*"))]
         return _cap("; ".join(bullets), 300)
 
@@ -115,8 +124,8 @@ class Refs:
 
     def brand_facts(self) -> str:
         """Distilled brand facts from `stats.md`: "About the site" + "Key facts"."""
-        what = _section(self._file("stats.md"), "About the site")
-        key_facts = _section(self._file("stats.md"), "Key facts")
+        what = _section(self._file("stats"), "About the site")
+        key_facts = _section(self._file("stats"), "Key facts")
         parts = []
         if what:
             parts.append(_cap(what, 250))
@@ -126,9 +135,9 @@ class Refs:
 
     # ── Story / opinion picks ────────────────────────────────────────────────
 
-    def _picks(self, name: str) -> list[tuple[str, str]]:
+    def _picks(self, kind: str) -> list[tuple[str, str]]:
         """Return [(heading, body)] for each `## section` in a reference file."""
-        text = self._file(name)
+        text = self._file(kind)
         out: list[tuple[str, str]] = []
         for m in re.finditer(r"^##\s+(.+?)\s*$(.*?)(?=^##\s|\Z)", text, re.MULTILINE | re.DOTALL):
             heading = m.group(1).strip()
@@ -137,13 +146,13 @@ class Refs:
                 out.append((heading, body))
         return out
 
-    def _pick_topical(self, name: str, *terms: str) -> str | None:
+    def _pick_topical(self, kind: str, *terms: str) -> str | None:
         """Pick the section whose text best matches the given terms, else the first.
 
         Deterministic (no RNG): scores sections by term-overlap and returns the
         highest; ties break on document order. Returns None when the file is empty.
         """
-        picks = self._picks(name)
+        picks = self._picks(kind)
         if not picks:
             return None
         term_set = {t.lower() for t in terms if t}
@@ -158,11 +167,11 @@ class Refs:
 
     def pick_story(self, *terms: str) -> str | None:
         """One topical anecdote bone (heading + capped body)."""
-        return self._pick_topical("stories.md", *terms)
+        return self._pick_topical("stories", *terms)
 
     def pick_opinion(self, *terms: str) -> str | None:
         """One topical opinion (heading + capped body)."""
-        return self._pick_topical("opinions.md", *terms)
+        return self._pick_topical("opinions", *terms)
 
     # ── External-link allow-list ─────────────────────────────────────────────
 
@@ -173,7 +182,7 @@ class Refs:
         links, then fills from `## Global`. Every returned URL is on the
         allow-list — the only external URLs the bot may emit.
         """
-        text = self._file("sources.md")
+        text = self._file("sources")
         country_links: list[Link] = []
         global_links: list[Link] = []
 
@@ -196,10 +205,10 @@ class Refs:
 
 
 @lru_cache(maxsize=8)
-def _refs_for_dir(path: str) -> Refs:
-    return Refs(path)
+def _refs_for_locations(locations: tuple[tuple[str, str], ...]) -> Refs:
+    return Refs(dict(locations))
 
 
 def refs_for(site: Site) -> Refs:
-    """Shared `Refs` over *site*'s references dir (cached for the process)."""
-    return _refs_for_dir(str(site.references_dir))
+    """Shared `Refs` over *site*'s reference files (cached for the process)."""
+    return _refs_for_locations(tuple(sorted(site.reference_paths.items())))

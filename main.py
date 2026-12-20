@@ -1,8 +1,10 @@
 """SEO blog bot — entry point.
 
 Writes SEO blog drafts for a site and sends them to that site's API endpoint.
-Each site lives in `sites/<id>/` (profile, facts, references — see `app/sites.py`
-and `app/facts.py`); pick one with ``--site`` (optional while only one exists).
+Each site is a row in the bot's own database (profile, facts location,
+reference locations — see `app/store.py`, `app/sites.py` and `app/facts.py`);
+pick one with ``--site`` (optional while only one exists). Needs ``DATABASE_URL``
+set (see `.env.example`).
 
 Give it a keyword and what the post is about:
 
@@ -15,7 +17,7 @@ Give it a keyword and what the post is about:
 A post is scoped by up to three independent axes of the site's data:
 
 - ``--country`` (+ optional ``--category``) — the classic post, grounded in that
-  country's real rates from `data.json`.
+  country's real rates from the site's facts file.
 - ``--provider`` alone — a marketplace post that applies to every market. No
   percentages are quoted; it's grounded in the site's reference facts instead.
 - both — a marketplace post narrowed to one country, with that country's rates.
@@ -25,12 +27,12 @@ endpoint saves them unpublished for review. ``--dry-run`` runs everything except
 the final request.
 
 **Before any generation work starts for a keyword**, the bot checks the site's
-keyword ledger (`sites/<id>/keywords.csv`, see `app/ledger.py`): if the keyword
-or any of its secondary keywords was already used on this site — as a primary
-OR a secondary keyword of a past post — the target is rejected with no cluster,
-no research, no model call, and nothing sent. A keyword is recorded as used
-only once the site confirms the post was saved, so a rejected, failed, or
-dry-run attempt never blocks a later retry.
+keyword ledger (the ``keywords`` table, see `app/ledger.py`): if the keyword or
+any of its secondary keywords was already used on this site — as a primary OR a
+secondary keyword of a past post — the target is rejected with no cluster, no
+research, no model call, and nothing sent. A keyword is recorded as used only
+once the site confirms the post was saved, so a rejected, failed, or dry-run
+attempt never blocks a later retry.
 
 Refresh a site's facts with ``python -m app.export_data --site <id>``.
 """
@@ -41,6 +43,7 @@ import argparse
 import sys
 
 from config import Config
+from app import store
 from app.clients import llm, unsplash
 from app.facts import DataError, SiteData, load_data
 from app.generation import keywords, links as links_mod, research, writer
@@ -213,7 +216,11 @@ def _generate_for_target(
     *all_country_names* is the full country list, handed to the writer so a post
     with no target country still knows which markets it addresses.
     """
-    conflicts = ledger.conflicts(target.keyword, target.secondary_keywords)
+    try:
+        conflicts = ledger.conflicts(target.keyword, target.secondary_keywords)
+    except LedgerError as err:
+        print(f"→ {target.keyword!r} — ERROR checking the keyword ledger: {err}")
+        return 1
     if conflicts:
         print(f"→ {target.keyword!r} — REJECTED, not generating")
         for c in conflicts:
@@ -343,7 +350,13 @@ def _generate_for_target(
     if result.url:
         pub_detail += f" → {result.url}"
     if result.status == "created" and not dry_run:
-        ledger.record(target.keyword, target.secondary_keywords, result.url)
+        try:
+            ledger.record(target.keyword, target.secondary_keywords, result.url)
+        except LedgerError as err:
+            # The post is already live on the site; failing to record it as used
+            # is a real problem (a retry could duplicate it) but not one that
+            # should crash the rest of the batch — surface it loudly instead.
+            print(f"  ! PUBLISHED but failed to record in the keyword ledger: {err}")
     # Report keyword usage: the primary keyword plus the secondary cluster
     # (custom or auto-generated), counting how many actually appear in the body.
     secondary = [c for c in cluster if keywords.normalize(c) != keywords.normalize(target.keyword)]
@@ -405,11 +418,14 @@ def main(argv: list[str]) -> int:
             return 1
 
     try:
-        site = resolve_site(args.site)
+        cfg.require("db_url")
+        engine = store.make_engine(cfg.db_url)
+        store.ensure_schema(engine)
+        site = resolve_site(engine, args.site)
         data = load_data(site)
         if not args.dry_run:
             site.require_api()  # fail before spending any model calls
-    except (SiteError, DataError) as err:
+    except (RuntimeError, SiteError, DataError) as err:
         print(f"Error: {err}")
         return 1
 
@@ -425,11 +441,7 @@ def main(argv: list[str]) -> int:
     # markets the site covers instead of inventing a scope.
     all_country_names = tuple(c.name for c in countries)
 
-    try:
-        ledger = load_ledger(site.keywords_path)
-    except LedgerError as err:
-        print(f"Error: {err}")
-        return 1
+    ledger = load_ledger(engine, site.id)
 
     targets = _build_cli_targets(args, countries, providers)
     if not targets:

@@ -1,25 +1,35 @@
 """End-to-end test of `main()` for a site other than DutyPricing.
 
-A throwaway "acme" site is built in a temp `sites/` folder (profile, data.json,
-references). The model, the cover-image lookup and the site's API are mocked, so
-this runs the real pipeline wiring — site resolution, facts, prompts, links,
+A throwaway "acme" site is seeded into a temp, file-backed SQLite database
+(the bot's own store — see `app/store.py`) rather than the real production
+database, and its facts file is a real temp file on disk. The model, the
+cover-image lookup and the site's API are mocked, so this runs the real
+pipeline wiring — site resolution, facts, prompts, links, the keyword ledger,
 publishing — and proves that nothing is hardwired to DutyPricing:
 
 - the prompt carries the site's own name and tool, not DutyPricing's;
 - the post is POSTed to the site's endpoint with the right scope and token;
 - `--dry-run` sends nothing, and a missing token fails before any model call.
+
+A file-backed (not in-memory) SQLite database is used deliberately: `main()`
+creates its own fresh engine from `DATABASE_URL` on every call (exactly as it
+would against a real MySQL server), and an in-memory SQLite database is
+private to the single connection that created it — a second engine wouldn't
+see the fixture's seeded rows at all. Pointing `DATABASE_URL` at a shared file
+makes every engine created during a test see the same data, which is what
+actually happens in production.
 """
 
 import json
-import shutil
 
 import pytest
 
 import main as main_mod
+from app import ledger as ledger_mod
 from app import publish as publish_mod
-from app import sites as sites_mod
+from app import store
 from app.clients import llm
-from helpers import FIXTURES, sample_raw
+from helpers import fixture_ref_locations, sample_raw
 
 _DRAFT = {
     "title": "Import Duty on Electronics in Kenya",
@@ -44,35 +54,42 @@ class _Resp:
 
 @pytest.fixture
 def run(tmp_path, monkeypatch):
-    """Build the acme site, mock the outside world, and return the recorders."""
-    root = tmp_path / "sites"
-    folder = root / "acme"
-    folder.mkdir(parents=True)
-    shutil.copytree(FIXTURES / "references", folder / "references")
-    (folder / "site.json").write_text(json.dumps({
-        "id": "acme",
-        "name": "Acme",
-        "author": "Acme Team",
-        "base_url": "https://acme.test",
-        "intro": "You are the content writer for Acme, an anvil price estimator.",
-        "topic_scope": "You write ONLY about anvils and the taxes on them.",
-        "cta": "the Acme estimator",
-        "image_fallbacks": ["anvil forge"],
-        "links": {"pages": {"country": {"path": "/c/{key}", "anchor": "{name} anvils"}}},
-        "api": {"url": "https://acme.test/api/posts"},
-    }))
+    """Seed the acme site in a temp DB + temp facts file, mock the outside
+    world, and return the recorders (plus the engine and facts path, for
+    tests that need to poke at either directly)."""
+    db_url = f"sqlite:///{tmp_path / 'bot.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    engine = store.make_engine(db_url)
+    store.ensure_schema(engine)
+
+    data_path = tmp_path / "acme-data.json"
     raw = sample_raw()
     raw["site"] = "acme"
     raw["generated_at"] = "2099-01-01T00:00:00+00:00"   # never stale
     for post in raw["posts"]:                            # acme's own post URLs
         post["url"] = post["url"].replace("https://dutypricing.com/en", "https://acme.test")
-    (folder / "data.json").write_text(json.dumps(raw))
+    data_path.write_text(json.dumps(raw))
 
-    monkeypatch.setattr(sites_mod, "SITES_DIR", root)
+    store.upsert_site(
+        engine, "acme",
+        name="Acme", author="Acme Team", base_url="https://acme.test",
+        intro="You are the content writer for Acme, an anvil price estimator.",
+        topic_scope="You write ONLY about anvils and the taxes on them.",
+        cta="the Acme estimator",
+        image_fallbacks=["anvil forge"],
+        links={"pages": {"country": {"path": "/c/{key}", "anchor": "{name} anvils"}}},
+        vocab={},
+        api_url="https://acme.test/api/posts",
+        about_file_path=str(data_path),
+        data_source="",
+    )
+    for kind, path in fixture_ref_locations().items():
+        store.set_reference(engine, "acme", kind, path)
+
     monkeypatch.setenv("ACME_API_TOKEN", "acme-token")
     monkeypatch.delenv("ACME_API_URL", raising=False)
 
-    rec = {"prompts": [], "posts": [], "llm_calls": 0}
+    rec = {"prompts": [], "posts": [], "llm_calls": 0, "engine": engine, "data_path": data_path}
 
     def _chat(cfg, messages, **kw):
         rec["llm_calls"] += 1
@@ -118,7 +135,7 @@ def test_the_prompt_speaks_for_the_site_not_for_dutypricing(run):
     assert "You write ONLY about anvils and the taxes on them." in prompt
     assert "Acme's database" in prompt
     assert "DutyPricing" not in prompt
-    # Facts come from the site's own data.json.
+    # Facts come from the site's own facts file.
     assert "- Electronics: 0% import duty, 16% VAT, 0% excise, 4.5% levy" in prompt
     # Internal links are built from the site's layout and posts.
     assert "https://acme.test/c/ke" in prompt
@@ -148,10 +165,18 @@ def test_unknown_site_is_a_clear_error(run, capsys):
     assert "Unknown site 'nope'" in capsys.readouterr().out
 
 
-def test_missing_data_file_is_a_clear_error(run, tmp_path, capsys):
-    (tmp_path / "sites" / "acme" / "data.json").unlink()
+def test_missing_facts_file_is_a_clear_error(run, capsys):
+    """about_file_path is set but the file it points to is gone."""
+    run["data_path"].unlink()
     assert main_mod.main(_ARGS) == 1
-    assert "No data file" in capsys.readouterr().out
+    assert "Cannot read" in capsys.readouterr().out
+    assert run["llm_calls"] == 0
+
+
+def test_no_database_url_is_a_clear_error(run, monkeypatch, capsys):
+    monkeypatch.delenv("DATABASE_URL")
+    assert main_mod.main(_ARGS) == 1
+    assert "db_url" in capsys.readouterr().out
     assert run["llm_calls"] == 0
 
 
@@ -183,11 +208,10 @@ def test_a_keyword_is_required(run, capsys):
     assert "at least one --keyword" in capsys.readouterr().out
 
 
-def test_stale_data_prints_a_warning_but_still_runs(run, tmp_path, capsys):
-    path = tmp_path / "sites" / "acme" / "data.json"
-    raw = json.loads(path.read_text())
+def test_stale_data_prints_a_warning_but_still_runs(run, capsys):
+    raw = json.loads(run["data_path"].read_text())
     raw["generated_at"] = "2020-01-01T00:00:00+00:00"
-    path.write_text(json.dumps(raw))
+    run["data_path"].write_text(json.dumps(raw))
     assert main_mod.main(_ARGS) == 0
     assert "days old" in capsys.readouterr().out
 
@@ -195,10 +219,9 @@ def test_stale_data_prints_a_warning_but_still_runs(run, tmp_path, capsys):
 # ── Keyword ledger: must run before any generation work ──────────────────────
 
 
-def test_already_used_keyword_is_rejected_before_any_model_call(run, tmp_path, capsys):
-    (tmp_path / "sites" / "acme" / "keywords.csv").write_text(
-        "keyword,kind,primary_keyword,post_url,published_at\n"
-        "kenya electronics duty,primary,,https://acme.test/blog/x,2026-12-01\n"
+def test_already_used_keyword_is_rejected_before_any_model_call(run, capsys):
+    ledger_mod.load_ledger(run["engine"], "acme").record(
+        "Kenya electronics duty", (), "https://acme.test/blog/x", published_at="2026-12-01"
     )
     assert main_mod.main(_ARGS) == 1
     out = capsys.readouterr().out
@@ -206,11 +229,10 @@ def test_already_used_keyword_is_rejected_before_any_model_call(run, tmp_path, c
     assert run["llm_calls"] == 0 and run["posts"] == []
 
 
-def test_secondary_keyword_collision_also_rejects_with_no_generation(run, tmp_path, capsys):
-    (tmp_path / "sites" / "acme" / "keywords.csv").write_text(
-        "keyword,kind,primary_keyword,post_url,published_at\n"
-        "some other post,primary,,https://acme.test/blog/y,2026-12-01\n"
-        "kenya electronics duty,secondary,some other post,https://acme.test/blog/y,2026-12-01\n"
+def test_secondary_keyword_collision_also_rejects_with_no_generation(run, capsys):
+    ledger_mod.load_ledger(run["engine"], "acme").record(
+        "some other post", ["Kenya electronics duty"], "https://acme.test/blog/y",
+        published_at="2026-12-01",
     )
     assert main_mod.main(_ARGS) == 1
     out = capsys.readouterr().out
@@ -218,15 +240,13 @@ def test_secondary_keyword_collision_also_rejects_with_no_generation(run, tmp_pa
     assert run["llm_calls"] == 0
 
 
-def test_successful_publish_is_recorded_then_blocks_a_retry(run, tmp_path):
-    path = tmp_path / "sites" / "acme" / "keywords.csv"
-    assert not path.exists()
+def test_successful_publish_is_recorded_then_blocks_a_retry(run):
+    assert len(ledger_mod.load_ledger(run["engine"], "acme")) == 0
 
     assert main_mod.main(_ARGS) == 0
-    assert path.is_file()
-    rows = path.read_text().splitlines()
-    assert rows[0] == "keyword,kind,primary_keyword,post_url,published_at"
-    assert any(r.startswith("Kenya electronics duty,primary,") for r in rows)
+    recorded = ledger_mod.load_ledger(run["engine"], "acme")
+    assert len(recorded) == 1
+    assert recorded.conflicts("Kenya electronics duty")[0].matched.kind == "primary"
 
     run["llm_calls"] = 0
     assert main_mod.main(_ARGS) == 1  # same keyword again, same run-process
@@ -255,7 +275,7 @@ def test_a_rejected_publish_is_not_recorded_and_can_be_retried(run, monkeypatch)
 
 
 def test_two_keywords_in_one_run_with_overlapping_secondary_conflict_in_run(run):
-    """The second target must see the first's keywords without re-reading the file."""
+    """The second target must see the first's keywords (live DB reads, no cache)."""
     args = [
         "--keyword", "Kenya electronics duty", "--country", "KE", "--category", "electronics",
         "--secondary-keywords", "electronics vat kenya",
@@ -265,10 +285,14 @@ def test_two_keywords_in_one_run_with_overlapping_secondary_conflict_in_run(run)
     assert len(run["posts"]) == 1    # only the first target was actually sent
 
 
-def test_malformed_ledger_file_is_a_clear_error(run, tmp_path, capsys):
-    (tmp_path / "sites" / "acme" / "keywords.csv").write_text("not,the,right,columns\na,b,c,d\n")
+def test_a_ledger_error_during_the_check_is_reported_not_a_crash(run, monkeypatch, capsys):
+    """A DB problem surfaces as a per-keyword error, not an unhandled traceback."""
+    def _boom(self, keyword, secondary_keywords=()):
+        raise ledger_mod.LedgerError("connection lost")
+
+    monkeypatch.setattr(ledger_mod.KeywordLedger, "conflicts", _boom)
     assert main_mod.main(_ARGS) == 1
-    assert "missing column" in capsys.readouterr().out
+    assert "ERROR checking the keyword ledger" in capsys.readouterr().out
     assert run["llm_calls"] == 0
 
 

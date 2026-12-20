@@ -10,7 +10,7 @@ from app.facts import empty_data
 from app.generation import links as links_mod
 from app.generation.references import Refs
 from app.models import Country, Provider
-from helpers import FIXTURES, make_site, sample_data
+from helpers import FIXTURES, fixture_ref_locations, make_site, sample_data
 
 _SITE = make_site()
 _DATA = sample_data()
@@ -95,7 +95,7 @@ def test_links_follow_the_site_not_a_hardcoded_domain():
 
 
 def test_build_links_combines_internal_and_external():
-    refs = Refs(FIXTURES / "references")
+    refs = Refs(fixture_ref_locations())
     ctx = links_mod.build_links(_SITE, empty_data(), _KE, "Electronics", refs=refs)
     assert len(ctx.internal) >= 3
     assert len(ctx.external) >= 1
@@ -106,7 +106,7 @@ def test_build_links_combines_internal_and_external():
 
 def test_external_links_fall_back_to_global_without_country():
     """A cross-country post cites the global authorities, not one revenue body."""
-    refs = Refs(FIXTURES / "references")
+    refs = Refs(fixture_ref_locations())
     ctx = links_mod.build_links(_SITE, empty_data(), None, None, refs=refs, provider=_ALI)
     assert len(ctx.external) >= 1
     # The Kenya-specific source must not be picked for a country-less post.

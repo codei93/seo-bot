@@ -2,8 +2,9 @@
 
 Loads `seo-bot/.env` once and exposes a single `Config` object so every module
 reads settings from the same place instead of poking at `os.environ` directly.
-Per-site settings (brand, links, API endpoint) live in `sites/<id>/site.json`;
-only secrets and run-wide options are read here.
+Per-site settings (brand, links, API endpoint) live in the bot's own database
+(see `app/store.py`, connected to via `db_url` below); only secrets and
+run-wide options are read here.
 Validation lives in `Config.require()` — callers that actually need a value get
 a clear error instead of a confusing `None` deep in an HTTP call.
 
@@ -64,6 +65,7 @@ class Config:
     Built once via `Config.load()`. Fields map 1:1 to `.env.example` keys.
     """
 
+    db_url: str              # the bot's own database (app/store.py) — e.g. mysql+pymysql://...
     supabase_url: str
     supabase_service_key: str
     openclaw_url: str
@@ -103,6 +105,7 @@ class Config:
         default_chain = _csv(os.getenv("LLM_CHAIN", "")) or (OPENCLAW,)
 
         return Config(
+            db_url=os.getenv("DATABASE_URL", "").strip(),
             supabase_url=os.getenv("SUPABASE_URL", "").strip(),
             supabase_service_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip(),
             openclaw_url=openclaw_url,

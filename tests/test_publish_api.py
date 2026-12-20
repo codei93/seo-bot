@@ -190,7 +190,7 @@ def test_missing_url_fails_cleanly_without_a_request(monkeypatch):
     site = make_site(api_url="")
     calls = _script(monkeypatch, [])
     result = publish_draft(site, _DRAFT, _KE, _CATS, None, keyword="k")
-    assert result.status == "failed" and "api.url" in result.detail
+    assert result.status == "failed" and "api_url" in result.detail
     assert calls == []
 
 

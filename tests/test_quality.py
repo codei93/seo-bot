@@ -7,9 +7,9 @@ with a clean and a multi-issue draft.
 from app.generation import quality
 from app.generation.references import Refs
 from app.models import Draft, Link, LinkContext
-from helpers import FIXTURES, make_site
+from helpers import FIXTURES, fixture_ref_locations, make_site
 
-_REFS = Refs(FIXTURES / "references")  # banned: unlock, leverage, seamless, world-class, synergy
+_REFS = Refs(fixture_ref_locations())  # banned: unlock, leverage, seamless, world-class, synergy
 _SITE = make_site()  # vocab defaults: charge_names = ("duty", "VAT", "excise", "levy")
 
 _GOOD_LINKS = LinkContext(

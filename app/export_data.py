@@ -1,16 +1,17 @@
-"""Refresh a site's `data.json` from its source of truth.
+"""Refresh a site's facts file from its source of truth.
 
     python -m app.export_data --site dutypricing
 
 DutyPricing keeps its niche in Supabase, so this snapshots the active countries,
 categories and providers, every tax rate (as a quotable fact) and the published
-posts (for internal links) into `sites/dutypricing/data.json` — the one format
-the bot reads for every site. Run it whenever rates change or new posts go live;
-the bot warns when the file is more than 30 days old.
+posts (for internal links) into the local file at its database row's
+``about_file_path`` — the one format the bot reads for every site. Run it
+whenever rates change or new posts go live; the bot warns when the file is more
+than 30 days old.
 
 This is the only place the bot touches Supabase, and so the only place the
-service-role key is needed. A site whose data.json is maintained by hand has no
-`data_source` in its site.json and no exporter.
+service-role key is needed. A site whose facts file is maintained by hand has
+no ``data_source`` on its database row and no exporter.
 
 `build_dutypricing_data` is pure (rows in, dict out) so it is tested offline.
 """
@@ -29,6 +30,7 @@ from slugify import slugify
 from config import Config
 from .facts import SCHEMA_VERSION
 from .models import Category, Country, Provider, TaxRate
+from . import store
 from .sites import Site, SiteError, resolve_site
 
 _SOURCE_LABEL = "DutyPricing database (tax_rates)"
@@ -172,41 +174,64 @@ def _export_dutypricing(site: Site, cfg: Config) -> dict:
     )
 
 
-# Exporters by `data_source` name in site.json.
+# Exporters by `data_source` on the site's database row.
 EXPORTERS: dict[str, Callable[[Site, Config], dict]] = {
     "dutypricing-supabase": _export_dutypricing,
 }
 
 
-def write_data(path: Path, data: dict) -> None:
-    """Write *data* as pretty JSON, atomically so a failed run never half-writes it."""
+def write_data(location: str, data: dict) -> None:
+    """Write *data* as pretty JSON to *location*, atomically so a failed run
+    never half-writes it.
+
+    *location* must be a local filesystem path — this exporter runs on a
+    machine with disk access, it doesn't upload to object storage. A site
+    whose ``about_file_path`` is an http(s) URL needs its facts file placed
+    there some other way (e.g. by whatever uploads it to the admin panel);
+    write the export locally first, then publish it there.
+    """
+    from .remote_file import is_remote
+
+    if is_remote(location):
+        raise RuntimeError(
+            f"about_file_path {location!r} is a URL; this exporter writes local "
+            "files only. Export to a local path and upload it from there."
+        )
+    path = Path(location)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     tmp.replace(path)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Refresh a site's data.json from its source.")
+    parser = argparse.ArgumentParser(description="Refresh a site's facts file from its source.")
     parser.add_argument("--site", help="Site id (defaults to the only configured site).")
     args = parser.parse_args(argv)
 
+    cfg = Config.load()
     try:
-        site = resolve_site(args.site)
+        cfg.require("db_url")
+        engine = store.make_engine(cfg.db_url)
+        store.ensure_schema(engine)
+        site = resolve_site(engine, args.site)
         exporter = EXPORTERS.get(site.data_source)
         if exporter is None:
             print(
                 f"Site {site.id!r} has no exporter (data_source={site.data_source!r}); "
-                f"its data.json is maintained by hand at {site.data_path}."
+                f"its facts file is maintained by hand at {site.about_file_path!r}."
             )
             return 1
-        data = exporter(site, Config.load())
+        if not site.about_file_path:
+            print(f"Site {site.id!r} has no about_file_path set on its database row.")
+            return 1
+        data = exporter(site, cfg)
     except (SiteError, RuntimeError) as err:
         print(f"Error: {err}")
         return 1
 
-    write_data(site.data_path, data)
+    write_data(site.about_file_path, data)
     print(
-        f"Wrote {site.data_path}: "
+        f"Wrote {site.about_file_path}: "
         f"{len(data['axes']['country'])} countries, "
         f"{len(data['axes']['category'])} categories, "
         f"{len(data['axes']['provider'])} providers, "

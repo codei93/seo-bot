@@ -7,6 +7,8 @@ lines the old direct-from-Supabase path did.
 """
 
 import json
+
+import pytest
 from datetime import datetime, timezone
 
 from app import export_data
@@ -118,9 +120,15 @@ def test_provider_key_is_a_slug():
 
 def test_write_data_is_atomic_pretty_json(tmp_path):
     target = tmp_path / "data.json"
-    write_data(target, {"schema": 1, "note": "é"})
+    write_data(str(target), {"schema": 1, "note": "é"})
     assert target.read_text(encoding="utf-8") == '{\n  "schema": 1,\n  "note": "é"\n}\n'
     assert not (tmp_path / "data.json.tmp").exists()
+
+
+def test_write_data_refuses_a_remote_location():
+    """This exporter writes local files only; a URL location needs a clear error."""
+    with pytest.raises(RuntimeError, match="writes local files only"):
+        write_data("https://cdn.test/data.json", {"schema": 1})
 
 
 def test_dutypricing_has_a_registered_exporter():
@@ -129,6 +137,17 @@ def test_dutypricing_has_a_registered_exporter():
 
 def test_a_site_without_an_exporter_is_told_so(monkeypatch, capsys):
     site = make_site(id="acme", data_source="")
-    monkeypatch.setattr(export_data, "resolve_site", lambda _id: site)
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setattr(export_data.store, "ensure_schema", lambda engine: None)
+    monkeypatch.setattr(export_data, "resolve_site", lambda engine, _id: site)
     assert export_data.main(["--site", "acme"]) == 1
     assert "maintained by hand" in capsys.readouterr().out
+
+
+def test_a_site_with_no_about_file_path_is_told_so(monkeypatch, capsys):
+    site = make_site(id="dutypricing", data_source="dutypricing-supabase", about_file_path="")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setattr(export_data.store, "ensure_schema", lambda engine: None)
+    monkeypatch.setattr(export_data, "resolve_site", lambda engine, _id: site)
+    assert export_data.main(["--site", "dutypricing"]) == 1
+    assert "about_file_path" in capsys.readouterr().out

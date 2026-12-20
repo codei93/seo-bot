@@ -12,11 +12,11 @@ import json
 from app.generation import quality, writer
 from app.generation.references import Refs
 from app.models import ArticleContext, Country, Link, LinkContext, ResearchResult
-from helpers import FIXTURES, make_site
+from helpers import FIXTURES, fixture_ref_locations, make_site
 
 _KE = Country(id="ke", name="Kenya", code="KE", currency_code="KES", de_minimis_usd=0)
 _SITE = make_site()
-_REFS = Refs(FIXTURES / "references")
+_REFS = Refs(fixture_ref_locations())
 _FAQS = [{"question": f"Q{i}?", "answer": f"A{i}."} for i in range(6)]
 _TITLE = "Import Duty on Electronics in Kenya"
 _LINKS = LinkContext(

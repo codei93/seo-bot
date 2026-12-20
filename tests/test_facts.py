@@ -175,24 +175,54 @@ def test_top_level_must_be_an_object():
 
 
 def test_load_data_reads_the_sites_file(tmp_path):
-    site = make_site(dir=tmp_path)
-    (tmp_path / "data.json").write_text(json.dumps(sample_raw()))
+    path = tmp_path / "data.json"
+    path.write_text(json.dumps(sample_raw()))
+    site = make_site(about_file_path=str(path))
     assert load_data(site).site_id == "dutypricing"
 
 
-def test_missing_data_file_says_how_to_create_it(tmp_path):
-    exported = make_site(dir=tmp_path, data_source="dutypricing-supabase")
+def test_load_data_reads_a_remote_facts_file(monkeypatch):
+    """about_file_path can be an http(s) URL, not just a local path."""
+    import app.facts as facts_module
+
+    monkeypatch.setattr(
+        facts_module, "fetch_text",
+        lambda location, **kw: json.dumps(sample_raw()) if location == "https://cdn.test/data.json" else "",
+    )
+    site = make_site(about_file_path="https://cdn.test/data.json")
+    assert load_data(site).site_id == "dutypricing"
+
+
+def test_no_about_file_path_says_how_to_create_it(tmp_path):
+    exported = make_site(about_file_path="", data_source="dutypricing-supabase")
     with pytest.raises(DataError, match="python -m app.export_data --site dutypricing"):
         load_data(exported)
-    by_hand = make_site(id="acme", dir=tmp_path, data_source="")
+    by_hand = make_site(id="acme", about_file_path="", data_source="")
     with pytest.raises(DataError, match="by hand"):
         load_data(by_hand)
 
 
-def test_unreadable_data_file_is_a_clear_error(tmp_path):
-    (tmp_path / "data.json").write_text("{oops")
+def test_missing_data_file_also_repeats_the_how_to_create_it_guidance(tmp_path):
+    """about_file_path IS set, but nothing has exported to it yet — the common
+    first-run case — should still point at the fix, not just say "can't read"."""
+    missing_path = str(tmp_path / "does-not-exist.json")
+    site = make_site(about_file_path=missing_path, data_source="dutypricing-supabase")
+    with pytest.raises(DataError, match="python -m app.export_data --site dutypricing"):
+        load_data(site)
+
+
+def test_invalid_json_in_the_facts_file_is_a_clear_error(tmp_path):
+    path = tmp_path / "data.json"
+    path.write_text("{oops")
+    with pytest.raises(DataError, match="Cannot parse"):
+        load_data(make_site(about_file_path=str(path)))
+
+
+def test_a_facts_path_that_cannot_be_read_is_a_clear_error(tmp_path):
+    """The path exists but isn't a file (e.g. a directory) — a read failure,
+    distinct from the file-is-missing case above."""
     with pytest.raises(DataError, match="Cannot read"):
-        load_data(make_site(dir=tmp_path))
+        load_data(make_site(about_file_path=str(tmp_path)))
 
 
 def test_schema_constant_matches_the_docs():

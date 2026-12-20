@@ -7,8 +7,8 @@ payload and sends it; this doc is the contract a new site's endpoint must meet.
 ## Request
 
 ```
-POST <api.url from site.json, or the SITE_ID_API_URL override>
-Authorization: Bearer <SITE_ID_API_TOKEN>
+POST <the site's api_url database column, or the SLUG_API_URL override>
+Authorization: Bearer <SLUG_API_TOKEN>
 Content-Type: application/json
 Idempotency-Key: <stable per keyword+site — safe to use for dedup>
 
@@ -30,7 +30,7 @@ Idempotency-Key: <stable per keyword+site — safe to use for dedup>
 }
 ```
 
-`<SITE_ID>` is the site's id, upper-cased with non-alphanumerics turned to `_`
+`<SLUG>` is the site's slug, upper-cased with non-alphanumerics turned to `_`
 (`dutypricing` → `DUTYPRICING`, `my-site` → `MY_SITE`).
 
 Notes:
