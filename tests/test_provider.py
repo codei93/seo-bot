@@ -431,7 +431,7 @@ def test_backfill_faqs_without_country_avoids_naming_one():
     assert len(faqs) == 1
     answer = faqs[0]["answer"]
     assert "None" not in answer
-    assert "into most African countries" in answer
+    assert "into most destination countries" in answer
 
 
 def test_backfill_faqs_with_country_names_it():

@@ -213,6 +213,7 @@ def backfill_faqs(
     missing: Iterable[str],
     country: str | None,
     cta: str = "the calculator",
+    vocab: "Vocab | None" = None,
 ) -> tuple[dict, ...]:
     """Append one natural FAQ per still-missing phrase so none is ever dropped.
 
@@ -225,11 +226,24 @@ def backfill_faqs(
     *country* is None on a provider-only post, in which case the answer is phrased
     for any destination rather than naming a country the article never scoped to.
     *cta* names the site's tool in the closing sentence (e.g. "the DutyPricing
-    calculator").
+    calculator"). *vocab* supplies the site's own charge names (defaults to
+    DutyPricing's duty/VAT/excise/levy if not given) so this never tells a
+    reader to "budget for VAT" on a site that doesn't charge any.
     """
+    from ..sites import Vocab
+
+    v = vocab or Vocab()
+    names = v.charge_names
+    if not names:
+        charges = "any applicable charges"
+    elif len(names) == 1:
+        charges = names[0]
+    else:
+        charges = ", ".join(names[:-1]) + f" and {names[-1]}"
+
     additions: list[dict] = []
     # Provider-only posts have no destination country to name in the answer.
-    destination = f"into {country}" if country else "into most African countries"
+    destination = f"into {country}" if country else "into most destination countries"
     for phrase in missing:
         phrase = phrase.strip()
         if not phrase:
@@ -239,7 +253,7 @@ def backfill_faqs(
             question += "?"
         answer = (
             f"Yes. Commercial imports {destination} are assessed for import "
-            f"tax, so budget for duty, VAT and any levies on the customs value. "
+            f"tax, so budget for {charges} on the customs value. "
             f"Use {cta} to get the exact figure for your order."
         )
         additions.append({"question": question, "answer": answer})

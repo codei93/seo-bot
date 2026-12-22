@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "site": "cleartariff",
+  "generated_at": "2026-12-20T00:00:00+00:00",
+  "axes": {
+    "country": [
+      {
+        "key": "cn", "name": "China",
+        "attrs": { "code": "CN", "currency_code": "USD", "de_minimis_usd": 800 }
+      },
+      {
+        "key": "vn", "name": "Vietnam",
+        "attrs": { "code": "VN", "currency_code": "USD", "de_minimis_usd": 800 }
+      },
+      {
+        "key": "mx", "name": "Mexico",
+        "attrs": { "code": "MX", "currency_code": "USD", "de_minimis_usd": 800 }
+      }
+    ],
+    "category": [
+      { "key": "electronics", "name": "Electronics" },
+      { "key": "apparel", "name": "Apparel" },
+      { "key": "furniture", "name": "Furniture" }
+    ],
+    "provider": [
+      { "key": "aliexpress", "name": "AliExpress", "attrs": { "url": "https://www.aliexpress.com" } },
+      { "key": "temu", "name": "Temu", "attrs": { "url": "https://www.temu.com" } }
+    ]
+  },
+  "facts": [
+    {
+      "scope": { "country": "cn", "category": "electronics" }, "label": "Electronics from China",
+      "text": "2.6% duty, 25% Section 301 tariff, 0.3464% MPF, 0.125% HMF",
+      "source": "ClearTariff rate sheet (hand-maintained — illustrative figures)", "updated": "2026-12-20"
+    },
+    {
+      "scope": { "country": "cn", "category": "apparel" }, "label": "Apparel from China",
+      "text": "16.5% duty, 7.5% Section 301 tariff, 0.3464% MPF, 0.125% HMF",
+      "source": "ClearTariff rate sheet (hand-maintained — illustrative figures)", "updated": "2026-12-20"
+    },
+    {
+      "scope": { "country": "vn", "category": "electronics" }, "label": "Electronics from Vietnam",
+      "text": "2.6% duty, 0% Section 301 tariff, 0.3464% MPF, 0.125% HMF",
+      "source": "ClearTariff rate sheet (hand-maintained — illustrative figures)", "updated": "2026-12-20"
+    },
+    {
+      "scope": { "country": "vn", "category": "apparel" }, "label": "Apparel from Vietnam",
+      "text": "16.5% duty, 0% Section 301 tariff, 0.3464% MPF, 0.125% HMF",
+      "source": "ClearTariff rate sheet (hand-maintained — illustrative figures)", "updated": "2026-12-20"
+    },
+    {
+      "scope": { "country": "mx", "category": "furniture" }, "label": "Furniture from Mexico",
+      "text": "0% duty (USMCA preferential rate), 0.3464% MPF, 0.125% HMF",
+      "source": "ClearTariff rate sheet (hand-maintained — illustrative figures)", "updated": "2026-12-20"
+    },
+    {
+      "scope": { "country": "mx", "category": "electronics" }, "label": "Electronics from Mexico",
+      "text": "0% duty (USMCA preferential rate), 0.3464% MPF, 0.125% HMF",
+      "source": "ClearTariff rate sheet (hand-maintained — illustrative figures)", "updated": "2026-12-20"
+    }
+  ],
+  "posts": [
+    {
+      "slug": "china-electronics-section-301-tariff",
+      "title": "Section 301 Tariffs on Electronics From China: What You'll Actually Pay",
+      "url": "https://cleartariff.com/guides/china-electronics-section-301-tariff",
+      "scope": { "country": "cn", "category": "electronics" },
+      "published_at": "2026-11-18T00:00:00+00:00"
+    },
+    {
+      "slug": "section-321-de-minimis-explained",
+      "title": "Section 321 De-Minimis: The $800 Rule, Explained",
+      "url": "https://cleartariff.com/guides/section-321-de-minimis-explained",
+      "scope": {},
+      "published_at": "2026-11-02T00:00:00+00:00"
+    },
+    {
+      "slug": "does-aliexpress-charge-import-duty",
+      "title": "Does AliExpress Charge Import Duty on US Orders?",
+      "url": "https://cleartariff.com/guides/does-aliexpress-charge-import-duty",
+      "scope": { "provider": "aliexpress" },
+      "published_at": "2026-10-20T00:00:00+00:00"
+    }
+  ]
+}

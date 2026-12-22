@@ -1,0 +1,34 @@
+{
+  "id": "cleartariff",
+  "name": "ClearTariff",
+  "author": "ClearTariff Team",
+  "base_url": "https://cleartariff.com",
+  "intro": "You are the content writer for ClearTariff, a U.S. import tariff and landed-cost estimator for online shoppers and small businesses bringing goods into the United States.",
+  "topic_scope": "You write helpful, accurate SEO blog articles ONLY about U.S. import tariffs and the fees that apply when importing goods into the US: customs duty, Section 301 tariffs, the Merchandise Processing Fee (MPF), the Harbor Maintenance Fee (HMF), the Section 321 de-minimis exemption, and total landed cost.",
+  "cta": "the ClearTariff estimator",
+  "image_fallbacks": [
+    "cargo ship container port",
+    "customs broker paperwork",
+    "shipping containers warehouse",
+    "US customs border checkpoint"
+  ],
+  "links": {
+    "home_anchor": "ClearTariff import tariff estimator",
+    "blog": { "path": "/guides", "anchor": "tariff guides" },
+    "post_path": "/guides/{slug}",
+    "pages": {
+      "country": { "path": "/origin/{key}", "anchor": "importing from {name}" }
+    }
+  },
+  "api": { "url": "https://cleartariff.com/api/posts" },
+  "data_source": "",
+  "vocab": {
+    "rate_noun": "tariff rates",
+    "charge_names": ["duty", "MPF", "HMF"],
+    "formula_name": "landed-cost formula",
+    "threshold_label": "Section 321 de-minimis",
+    "no_threshold_label": "no de-minimis exemption",
+    "image_topic": "shipping, customs, tariffs, or cargo",
+    "image_bad_example": "broad terms like 'shopping' or 'online store', or anything with a product brand name"
+  }
+}

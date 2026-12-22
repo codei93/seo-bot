@@ -62,6 +62,29 @@ Its worked example uses clearly-labelled hypothetical rates.
 > row rather than in code, is everything about a site's own voice: brand,
 > links, API, cover fallbacks, terminology (`vocab`), and references.
 
+### A second site, onboarded with zero code changes
+
+`sites/cleartariff/` is a real second site (not a test fixture) proving the
+above: a U.S. import-tariff estimator where `country` means *country of
+origin* rather than destination, charges that are `duty`/`MPF`/`HMF` — no VAT
+at all — a hand-maintained facts file (no exporter), and its own URL layout,
+voice, and reference content, written independently of DutyPricing's. See
+`tests/test_second_site.py` for the end-to-end proof, seeded from these real
+files.
+
+Onboarding it surfaced three spots that were still hardcoded to DutyPricing's
+words despite the `vocab` work above: the deterministic keyword-cluster
+templates (`build_cluster`) and the research subject line (`_subject_line`)
+both said literal "VAT" and "de minimis"; the FAQ-backfill fallback
+(`backfill_faqs`) said "duty, VAT and any levies" and assumed "most African
+countries" for a country-less post. All three now read `vocab.rate_noun`,
+`vocab.threshold_label`, and `vocab.charge_names`, and the fallback-destination
+wording is now geography-neutral ("most destination countries"). **This
+changes DutyPricing's own generated cluster/FAQ wording too** (e.g. "Electronics
+VAT Kenya" → "Electronics tax rates Kenya") — a direct improvement, since "VAT"
+was never an accurate stand-in for duty/VAT/excise/levy as a group, but worth
+knowing about if anything downstream expected the old literal wording.
+
 > The original design spec lives in [`_docs/seo-bot-plan.md`](_docs/seo-bot-plan.md);
 > the richer-pipeline upgrade is in
 > [`_docs/brief-pipeline-upgrade-plan.md`](_docs/brief-pipeline-upgrade-plan.md).
@@ -500,6 +523,11 @@ network call:
 - `test_ledger.py` — the keyword ledger: conflict detection across primary and
   secondary keywords, cross-site isolation, the unique constraint catching a
   write race, and cascading deletes.
+- `test_second_site.py` — onboards the real `sites/cleartariff/` files (not a
+  synthetic fixture) and runs the full pipeline against them: its own vocab,
+  URL layout, and voice show up with zero DutyPricing leakage; two real sites
+  coexist in one database with isolated keyword ledgers; the provider axis
+  works with ClearTariff's own provider list.
 - `test_quality.py` — each quality check in isolation, plus `evaluate` end to
   end on a clean and a multi-issue draft.
 - `test_writer_quality.py` — the auto-fix loop inside `generate_draft`: a clean

@@ -124,3 +124,43 @@ def test_research_prompt_asks_for_real_pages_not_just_search():
     assert "web_fetch" in prompt
     assert "positions 1-5" in prompt
     assert '"gap"' in prompt and '"pages_read"' in prompt
+
+
+# ── Vocab threading (step 6 fix: no hardcoded VAT/de-minimis wording) ────────
+
+
+def test_build_cluster_uses_the_sites_own_vocab_not_vat():
+    from app.sites import Vocab
+
+    vocab = Vocab(charge_names=("duty", "MPF", "HMF"), rate_noun="tariff rates",
+                  threshold_label="Section 321 de-minimis")
+    cluster = build_cluster("x", _KE, "Electronics", vocab=vocab)
+    joined = " | ".join(cluster)
+    assert "VAT" not in joined
+    assert "de minimis" not in joined.lower() or "section 321" in joined.lower()
+    assert "tariff rates" in joined
+    assert "section 321 de-minimis" in joined.lower()
+
+
+def test_build_cluster_defaults_to_the_vocab_defaults_when_none_given():
+    """Existing callers that never pass vocab get Vocab()'s own defaults
+    (generic "tax rates" / "De-minimis threshold" wording) rather than a
+    hardcoded "VAT" — this is the same generalisation DutyPricing itself now
+    gets unless its own vocab overrides these two words specifically."""
+    cluster = build_cluster("x", _KE, "Electronics")
+    joined = " | ".join(cluster)
+    assert "tax rates" in joined
+    assert "de-minimis" in joined.lower()
+    assert "VAT" not in joined
+
+
+def test_subject_line_uses_vocab_charge_list():
+    from app.sites import Vocab
+
+    vocab = Vocab(charge_names=("duty", "MPF", "HMF"), rate_noun="tariff rates")
+    from app.generation.research import _subject_line
+
+    line = _subject_line("", "Electronics", "", vocab)
+    assert "duty, MPF or HMF" in line
+    assert "tariff rates" in line
+    assert "VAT" not in line

@@ -26,7 +26,7 @@ from . import links as links_mod
 from . import prompts
 from . import quality
 from .keywords import filter_rate_lines
-from ..sites import Site
+from ..sites import Site, Vocab
 from .references import Refs, refs_for
 
 if TYPE_CHECKING:
@@ -300,6 +300,7 @@ def generate_draft(
                 text, err.missing,
                 ctx.country.name if ctx.country else None,
                 cta=site.cta,
+                vocab=site.vocab,
                 fallback_cluster=fallback_cluster,
                 allowed_urls=allowed,
                 category_required=category_scoped,
@@ -386,6 +387,7 @@ def _draft_with_backfilled_keywords(
     country: str | None,
     *,
     cta: str,
+    vocab: Vocab,
     fallback_cluster: tuple[str, ...],
     allowed_urls: set[str],
     category_required: bool = True,
@@ -406,5 +408,5 @@ def _draft_with_backfilled_keywords(
         allowed_urls=allowed_urls,
         category_required=category_required,
     )
-    faqs = keywords_mod.backfill_faqs(draft.faqs, missing, country, cta)
+    faqs = keywords_mod.backfill_faqs(draft.faqs, missing, country, cta, vocab=vocab)
     return replace(draft, faqs=faqs)

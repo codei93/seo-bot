@@ -32,6 +32,7 @@ import re
 from config import Config
 from ..clients import llm
 from ..models import Country, Provider, ResearchResult
+from ..sites import Vocab
 
 # ── Cluster (pure Python) ────────────────────────────────────────────────────
 
@@ -41,6 +42,7 @@ def build_cluster(
     country: Country | None,
     category: str | None,
     provider: Provider | None = None,
+    vocab: Vocab | None = None,
 ) -> list[str]:
     """Build a 4–6 phrase same-intent keyword cluster.
 
@@ -50,8 +52,12 @@ def build_cluster(
     The templates are chosen per shape so no phrase contains a dangling axis:
     country+category gives the classic geo cluster; a provider-only target gives
     marketplace-intent phrases ("AliExpress import duty", "does AliExpress charge
-    customs"); mixed targets combine both.
+    customs"); mixed targets combine both. *vocab* supplies the site's own
+    terminology (defaults to DutyPricing's words if not given) so a phrase
+    never says "VAT" or "de minimis" for a site that charges MPF/HMF and calls
+    its threshold something else entirely.
     """
+    v = vocab or Vocab()
     c = country.name if country else ""
     cat = category or ""
     prov = provider.name if provider else ""
@@ -62,7 +68,7 @@ def build_cluster(
             f"{prov} {cat} import duty {c}",
             f"{prov} customs fees {c}",
             f"buying {cat} from {prov} in {c}",
-            f"{prov} {cat} VAT {c}",
+            f"{prov} {cat} {v.rate_noun} {c}",
             f"does {prov} charge import tax in {c}",
         ]
     elif prov and c:
@@ -71,7 +77,7 @@ def build_cluster(
             f"{prov} customs fees {c}",
             f"does {prov} charge import tax in {c}",
             f"{prov} shipping to {c} taxes",
-            f"{prov} de minimis {c}",
+            f"{prov} {v.threshold_label.lower()} {c}",
         ]
     elif prov and cat:
         candidates += [
@@ -79,7 +85,7 @@ def build_cluster(
             f"{prov} {cat} customs fees",
             f"does {prov} charge import tax on {cat}",
             f"buying {cat} from {prov}",
-            f"{prov} {cat} VAT",
+            f"{prov} {cat} {v.rate_noun}",
         ]
     elif prov:
         candidates += [
@@ -92,10 +98,10 @@ def build_cluster(
     elif c and cat:
         candidates += [
             f"{cat} import duty {c}",
-            f"{cat} VAT {c}",
+            f"{cat} {v.rate_noun} {c}",
             f"how much is duty on {cat} in {c}",
             f"{c} customs {cat}",
-            f"{cat} de minimis {c}",
+            f"{cat} {v.threshold_label.lower()} {c}",
             f"import tax on {cat} in {c}",
         ]
     elif c:
@@ -103,13 +109,13 @@ def build_cluster(
             f"import duty {c}",
             f"{c} customs charges",
             f"how much is import tax in {c}",
-            f"{c} de minimis threshold",
+            f"{c} {v.threshold_label.lower()}",
             f"{c} landed cost calculator",
         ]
     elif cat:
         candidates += [
             f"{cat} import duty",
-            f"{cat} VAT",
+            f"{cat} {v.rate_noun}",
             f"how much is duty on {cat}",
             f"importing {cat} customs",
             f"{cat} landed cost",
@@ -141,26 +147,29 @@ _MAX_COMPETITORS = 5
 _GAP_MAX_CHARS = 400
 
 
-def _subject_line(country: str, category: str, provider: str) -> str:
+def _subject_line(country: str, category: str, provider: str, vocab: Vocab | None = None) -> str:
     """One sentence describing the article's subject from the axes that are set.
 
     Built by composition rather than a format string with holes so a missing
     axis never leaves the model reading "importing  into " — a prompt artefact
     that reliably degrades a weak model's output.
     """
+    v = vocab or Vocab()
     goods = f"{category} " if category else "goods "
     where = f"into {country} " if country else ""
     via = f"bought from {provider} " if provider else ""
-    return f"This is about importing {goods}{via}{where}(customs duty, VAT, taxes)."
+    return f"This is about importing {goods}{via}{where}({v.charge_list}, {v.rate_noun})."
 
 
-def _research_prompt(keyword: str, country: str, category: str, provider: str = "") -> str:
+def _research_prompt(
+    keyword: str, country: str, category: str, provider: str = "", vocab: Vocab | None = None
+) -> str:
     """The competitor-research instruction: search, open real pages, find the gap."""
     return f"""You are doing SEO competitor research for one blog article, for a \
 site that is going to try to outrank what is currently on page one.
 
 Topic: {keyword}
-{_subject_line(country, category, provider)}
+{_subject_line(country, category, provider, vocab)}
 
 1. Search the web for this exact topic.
 2. From the results, take the ORGANIC pages ranking in positions 1-5 (skip ads
@@ -300,6 +309,7 @@ def research_serp(
     country: Country | None,
     category: str | None,
     provider: Provider | None = None,
+    vocab: Vocab | None = None,
 ) -> tuple[ResearchResult, bool]:
     """Research the SERP for one article via the web_search agent.
 
@@ -314,7 +324,7 @@ def research_serp(
     cat = category or ""
     prov = provider.name if provider else ""
 
-    messages = [{"role": "user", "content": _research_prompt(keyword, c, cat, prov)}]
+    messages = [{"role": "user", "content": _research_prompt(keyword, c, cat, prov, vocab)}]
     try:
         text = llm.chat(cfg, messages, stage="research")
     except llm.LLMError:

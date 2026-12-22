@@ -267,7 +267,7 @@ def _generate_for_target(
         _stage(1, "cluster", detail=f"{len(cluster)} custom phrases")
     else:
         cluster = research.build_cluster(
-            target.keyword, target.country, category, provider=target.provider
+            target.keyword, target.country, category, provider=target.provider, vocab=site.vocab
         )
         _stage(1, "cluster", detail=f"{len(cluster)} phrases")
 
@@ -281,7 +281,7 @@ def _generate_for_target(
     _stage(3, "research", mark="…", detail="web_search")
     try:
         serp, used_fallback = research.research_serp(
-            cfg, target.keyword, target.country, category, provider=target.provider
+            cfg, target.keyword, target.country, category, provider=target.provider, vocab=site.vocab
         )
     except Exception as err:
         _stage(3, "research", mark="✗", detail=str(err))
