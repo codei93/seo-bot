@@ -306,6 +306,30 @@ Fill `.env`:
 
 ---
 
+## Agent context and skills (optional)
+
+This repo includes contributor tooling for AI coding agents:
+
+- `AGENTS.md` — required reading order and non-negotiable project rules.
+- `context/` — architecture, code standards, library-specific patterns, build
+  plan, and progress tracker.
+- `.agents/skills/` and `skills-lock.json` — project-local skills for SEO
+  auditing and AI SEO, LLM evaluation, Python testing, API security review, and
+  prompt-injection testing.
+
+The committed skills are usable as-is. To restore them after removing
+`.agents/skills/` or to verify the lockfile:
+
+```bash
+npx skills install
+npx skills list
+```
+
+These are optional contributor tools; the bot and its tests do not depend on
+Node, npx, or any installed skill.
+
+---
+
 ## The bot's own database
 
 Sites, their reference-file locations, and the keyword ledger live in the
@@ -333,9 +357,10 @@ The bot creates the tables itself on first use (`store.ensure_schema`, a plain
 migration step. It has full read/write rights on all three tables; there's no
 reduced-permission mode, since it's the bot's own database.
 
-**Seeding a site from files:** `sites/dutypricing/{site.json,references/}` are
-kept in this repo as a version-controlled, reviewable source for DutyPricing's
-own config (not read by the bot directly anymore). Load them into the database
+**Seeding a site from files:** `sites/dutypricing/{site.json,references/}` and
+the generated facts snapshot `sites/dutypricing/data.json` are kept in this
+repo as version-controlled, reviewable sources for DutyPricing's own config
+and facts (not read by the bot directly anymore). Load them into the database
 with:
 
 ```bash
@@ -348,6 +373,10 @@ Re-running it after an edit updates the existing row rather than duplicating
 it. An admin panel (or hand-written SQL) can populate `sites` and
 `site_references` directly instead — `seed_site.py` is a convenience, not the
 only way in.
+
+The tracked `sites/dutypricing/data.json` snapshot should be refreshed from
+DutyPricing's external facts source and committed whenever rates change or new
+posts go live; the site's `about_file_path` points at that file.
 
 ---
 
@@ -418,8 +447,10 @@ already been covered for a site.
 
 1. Add a `sites` row and its `site_references` rows — either with
    [`app/seed_site.py`](#the-bots-own-database) from a `site.json`-shaped file
-   plus a references folder (copy `sites/dutypricing/` as a starting point),
-   or directly (an admin panel, hand-written SQL).
+   plus a references folder (use `sites/dutypricing/site.json` and
+   `references/` as a starting point, but provide the new site's own facts file
+   rather than reusing DutyPricing's `data.json`), or directly (an admin panel,
+   hand-written SQL).
 2. Give it a facts file — prepared or generated externally — and point
    `about_file_path` at it (local path or URL). The expected schema and draft
    API contract are summarized in `context/architecture.md`.
@@ -430,8 +461,9 @@ already been covered for a site.
 
 ## DutyPricing setup
 
-DutyPricing's facts file is generated/maintained outside this bot and stored at
-the site's `about_file_path`. Refresh it whenever rates change or new posts go
+DutyPricing's facts file is generated/maintained outside this bot. A tracked
+snapshot lives at `sites/dutypricing/data.json` and is pointed to by the site's
+`about_file_path`; refresh and commit it whenever rates change or new posts go
 live (the bot warns when the file is over 30 days old). DutyPricing's site must
 also expose the draft API endpoint described in `context/architecture.md`,
 including the `faqs jsonb` column on `blog_posts` that it stores each post's FAQ

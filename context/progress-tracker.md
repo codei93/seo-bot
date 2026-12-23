@@ -7,13 +7,15 @@ immediately know what is done, what is in progress, and what comes next.
 
 ## Current Status
 
-**Phase:** Agent context documentation + legacy Supabase exporter removal
+**Phase:** Agent context documentation, project skills, and legacy Supabase exporter removal
 **Branch:** `feat/app-context-files` (from `develop` at `313edab`)
-**Last completed:** Added `AGENTS.md` and adapted `context/` files; removed the
-legacy Supabase exporter (`app/db.py`, `app/export_data.py`), `_docs/`, and the
-unused `data_source` site field while keeping API-only draft publishing.
+**Last completed:** Added `AGENTS.md`, adapted `context/` files, installed
+project-level agent skills, and removed the legacy Supabase exporter
+(`app/db.py`, `app/export_data.py`), `_docs/`, and the unused `data_source` site
+field while keeping API-only draft publishing; README now documents the
+optional agent tooling and tracked DutyPricing facts snapshot.
 
-**Next:** Review and merge `feat/app-context-files`, then record new feature
+**Next:** Merge `feat/app-context-files` into `develop`, then record new feature
 work in this tracker as it starts.
 
 ---
@@ -32,6 +34,7 @@ work in this tracker as it starts.
 | Second real site (`cleartariff`) with zero shared-code changes | Done | `sites/cleartariff/`, `tests/test_second_site.py` |
 | Site API tokens stored in `sites.api_token` | Done | `app/store.py`, `app/sites.py`, `app/publish.py`, `app/seed_site.py` |
 | Removed Supabase export path, `_docs/`, and `data_source` field | Done | `app/`, `tests/`, `README.md`, `context/` |
+| Project-level agent context and installed skills | Done | `AGENTS.md`, `context/`, `.agents/skills/`, `skills-lock.json`, `README.md` |
 
 ---
 
@@ -68,8 +71,11 @@ lint step.
 
 ## Known Notes
 
-- `sites/dutypricing/data.json` may exist locally as a generated facts export;
-  do not commit it unless intentionally refreshing tracked facts.
+- `sites/dutypricing/data.json` is a tracked generated snapshot of DutyPricing's
+  facts; refresh and commit it when rates change or new posts go live.
+- Project-level agent skills live in `.agents/skills/` and are locked in
+  `skills-lock.json`; restore them with `npx skills install`. They are optional
+  contributor tooling and not required to run the bot or its tests.
 - Live dry runs that use OpenClaw require an allowed model for the agent. As of
   2026-12-23, a local run using `opencode/deepseek-v4.1-flash-free` received
   HTTP 400 ("model is not allowed for agent 'main'"); update the OpenClaw
