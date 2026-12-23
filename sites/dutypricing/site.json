@@ -29,7 +29,6 @@
   "api": {
     "url": "https://dutypricing.com/api/blog-posts"
   },
-  "data_source": "dutypricing-supabase",
   "vocab": {
     "rate_noun": "tax rates",
     "charge_names": [

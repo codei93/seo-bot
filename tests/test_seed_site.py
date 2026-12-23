@@ -28,7 +28,6 @@ def _write_config(tmp_path, **overrides):
         "image_fallbacks": ["anvil"],
         "links": {"post_path": "/blog/{slug}"},
         "api": {"url": "https://acme.example/api/posts"},
-        "data_source": "",
     }
     config.update(overrides)
     path = tmp_path / "site.json"

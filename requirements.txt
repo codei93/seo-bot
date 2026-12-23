@@ -1,7 +1,6 @@
 # DutyBridge SEO bot — Python dependencies.
 # Pinned to compatible major versions; bump deliberately, not casually.
 
-supabase>=2.7,<3        # DutyPricing's Supabase: the export_data.py exporter only
 sqlalchemy>=2.0,<3      # the bot's own database (app/store.py): sites, references, keywords
 pymysql>=1.1,<2         # MySQL driver for SQLAlchemy (production); tests use SQLite, no driver needed
 requests>=2.31,<3       # OpenClaw gateway + Unsplash HTTP calls

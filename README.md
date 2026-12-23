@@ -30,9 +30,9 @@ points at:
 | Piece | What it is | Docs |
 | --- | --- | --- |
 | a `sites` row | Everything about the site's voice and shape: brand name, the writer's intro, topic scope, link patterns, cover-image fallbacks, API URL and its bearer token (`api_token`), and its own terminology for rates/charges/the worked-example formula (`vocab` — see `app/sites.py`'s `Vocab`). Keep database dumps/access private because the token lives on this row. Points at the two files below by path or URL. | `app/sites.py` |
-| its facts file (`about_file_path`) | The one uniform way every site gives the bot its facts. Anything not in here is not a fact the bot may state. A local path or an http(s) URL — manually prepared/uploaded, or exported (see DutyPricing below). | [`_docs/site-data.md`](_docs/site-data.md) |
+| its facts file (`about_file_path`) | The one uniform way every site gives the bot its facts. Anything not in here is not a fact the bot may state. A local path or an http(s) URL — prepared/uploaded manually or generated externally. | `context/architecture.md` |
 | `site_references` rows | One row per voice/sources/stories/opinions/humour/stats file, each pointing at a manually prepared `.md` (path or URL). | `app/generation/references.py` |
-| API endpoint | The one thing a site must build: accept a post, save it as a draft. | [`_docs/site-api.md`](_docs/site-api.md) |
+| API endpoint | The one thing a site must build: accept a post, save it as a draft. | `context/architecture.md` |
 | the `keywords` table | The site's keyword ledger — checked **before anything else** for every run. Not something you write by hand; the bot inserts into it after each confirmed publish. | `app/ledger.py` |
 
 The API token is stored on the site's own row as `sites.api_token`;
@@ -83,10 +83,6 @@ changes DutyPricing's own generated cluster/FAQ wording too** (e.g. "Electronics
 VAT Kenya" → "Electronics tax rates Kenya") — a direct improvement, since "VAT"
 was never an accurate stand-in for duty/VAT/excise/levy as a group, but worth
 knowing about if anything downstream expected the old literal wording.
-
-> The original design spec lives in [`_docs/seo-bot-plan.md`](_docs/seo-bot-plan.md);
-> the richer-pipeline upgrade is in
-> [`_docs/brief-pipeline-upgrade-plan.md`](_docs/brief-pipeline-upgrade-plan.md).
 
 ---
 
@@ -304,8 +300,6 @@ Fill `.env`:
 | Key | Where to get it |
 | --- | --- |
 | `DATABASE_URL` | the bot's own database — see *The bot's own database* below |
-| `SUPABASE_URL` | *export only* — value of `NEXT_PUBLIC_SUPABASE_URL` in `../client/.env.local` |
-| `SUPABASE_SERVICE_ROLE_KEY` | *export only* — value of `SUPABASE_SERVICE_ROLE_KEY` in `../client/.env.local` |
 | `OPENCLAW_GATEWAY_URL` | host:port from `openclaw gateway` (e.g. `http://127.0.0.1:18789`) |
 | `OPENCLAW_GATEWAY_TOKEN` | the `gateway.auth.token` you set in step 3 |
 | `UNSPLASH_ACCESS_KEY` | https://unsplash.com/developers → your app → Access Key |
@@ -325,7 +319,7 @@ Three tables:
 
 | Table | Holds | Written by |
 | --- | --- | --- |
-| `sites` | One row per site — the same fields `site.json` used to hold (name, intro, links, vocab, api_url, `api_token`, `about_file_path`, `data_source`). | An operator / `app/seed_site.py` / a future admin panel |
+| `sites` | One row per site — the same fields `site.json` used to hold (name, intro, links, vocab, api_url, `api_token`, `about_file_path`). | An operator / `app/seed_site.py` / a future admin panel |
 | `site_references` | One row per (site, reference kind) — `file_path` is a local path or an http(s) URL. | Same as above |
 | `keywords` | Every keyword ever used per site, linked to its post by a real foreign key. | The bot itself, via `app/ledger.py` |
 
@@ -426,28 +420,22 @@ already been covered for a site.
    [`app/seed_site.py`](#the-bots-own-database) from a `site.json`-shaped file
    plus a references folder (copy `sites/dutypricing/` as a starting point),
    or directly (an admin panel, hand-written SQL).
-2. Give it a facts file — by hand for a site without a database
-   ([format](_docs/site-data.md)), or via an exporter for one with a database
-   — and point `about_file_path` at it (local path or URL).
-3. Build the site's API endpoint ([spec](_docs/site-api.md)) and set
-   `api_token` on the site's row (e.g. `seed_site --api-token`, direct SQL, or
-   an admin panel).
+2. Give it a facts file — prepared or generated externally — and point
+   `about_file_path` at it (local path or URL). The expected schema and draft
+   API contract are summarized in `context/architecture.md`.
+3. Build the site's API endpoint and set `api_token` on the site's row (e.g.
+   `seed_site --api-token`, direct SQL, or an admin panel).
 4. Check it end to end without sending anything:
    `python3 main.py --site <slug> --dry-run --keyword "..." --country ...`
 
 ## DutyPricing setup
 
-DutyPricing's facts live in Supabase, so its facts file is generated from it.
-This is the only step that needs the Supabase service-role key:
-
-```bash
-python3 -m app.export_data --site dutypricing      # writes to its about_file_path
-```
-
-Run it again whenever rates change or new posts go live (the bot warns when the
-file is over 30 days old). DutyPricing's site must also expose the API endpoint
-described in [`_docs/site-api.md`](_docs/site-api.md), including the `faqs jsonb`
-column on `blog_posts` that it stores each post's FAQ in.
+DutyPricing's facts file is generated/maintained outside this bot and stored at
+the site's `about_file_path`. Refresh it whenever rates change or new posts go
+live (the bot warns when the file is over 30 days old). DutyPricing's site must
+also expose the draft API endpoint described in `context/architecture.md`,
+including the `faqs jsonb` column on `blog_posts` that it stores each post's FAQ
+in.
 
 ---
 
@@ -488,7 +476,7 @@ The run prints the post's URL when the endpoint returns one; review it on the
 site and publish it there. A `409` from the endpoint (that slug already exists)
 is reported as a skip, not an error.
 
-> **Changed in this version:** the Supabase keyword queue (`seo_keywords`, "DB
+> **Changed in this version:** the old keyword queue (`seo_keywords`, "DB
 > mode") and the `--publish` flag are gone. Keywords now come from you on the
 > command line, posts always arrive as drafts, and every keyword (primary and
 > secondary) is checked against the site's own ledger before anything runs —
@@ -515,8 +503,6 @@ network call:
   into the database, including the real committed DutyPricing files.
 - `test_facts.py` — facts-file parsing, validation, lookup and freshness, local
   and remote (`about_file_path` as a path or an http(s) URL).
-- `test_export_data.py` — the DutyPricing exporter, including a round trip that
-  proves the exported file yields the same rate lines as the old database path.
 - `test_publish_api.py` — the wire contract with a site's endpoint: headers, body,
   and how every response code is handled.
 - `test_ledger.py` — the keyword ledger: conflict detection across primary and

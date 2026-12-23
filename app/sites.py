@@ -109,7 +109,6 @@ class Site:
     pages: Mapping[str, PageLink]
     api_url: str             # may be empty when supplied through <SLUG>_API_URL
     api_token: str           # bearer token for the site's API (sites.api_token)
-    data_source: str         # exporter name, or "" when the facts file is maintained by hand
     vocab: "Vocab"
     about_file_path: str                # path or URL to this site's facts file (app/facts.py)
     reference_paths: Mapping[str, str]  # kind -> path or URL (app/generation/references.py)
@@ -240,7 +239,6 @@ def _parse_site(row: Mapping, reference_paths: Mapping[str, str]) -> Site:
         pages=pages,
         api_url=_text(row, "api_url").rstrip("/"),
         api_token=_text(row, "api_token"),
-        data_source=_text(row, "data_source"),
         vocab=_parse_vocab(row.get("vocab"), site_id),
         about_file_path=_text(row, "about_file_path"),
         reference_paths=dict(reference_paths),

@@ -194,20 +194,18 @@ def test_load_data_reads_a_remote_facts_file(monkeypatch):
 
 
 def test_no_about_file_path_says_how_to_create_it(tmp_path):
-    exported = make_site(about_file_path="", data_source="dutypricing-supabase")
-    with pytest.raises(DataError, match="python -m app.export_data --site dutypricing"):
-        load_data(exported)
-    by_hand = make_site(id="acme", about_file_path="", data_source="")
+    site = make_site(id="acme", about_file_path="")
     with pytest.raises(DataError, match="by hand"):
-        load_data(by_hand)
+        load_data(site)
 
 
 def test_missing_data_file_also_repeats_the_how_to_create_it_guidance(tmp_path):
-    """about_file_path IS set, but nothing has exported to it yet — the common
-    first-run case — should still point at the fix, not just say "can't read"."""
+    """about_file_path IS set, but nothing has been written there yet — the
+    common first-run case — should still point at the fix, not just say "can't
+    read"."""
     missing_path = str(tmp_path / "does-not-exist.json")
-    site = make_site(about_file_path=missing_path, data_source="dutypricing-supabase")
-    with pytest.raises(DataError, match="python -m app.export_data --site dutypricing"):
+    site = make_site(about_file_path=missing_path)
+    with pytest.raises(DataError, match="by hand"):
         load_data(site)
 
 

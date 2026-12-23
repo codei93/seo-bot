@@ -59,7 +59,7 @@ def _cfg(providers, *, write=None, research=None):
     names = tuple(p.name for p in providers)
     return Config(
         db_url="sqlite:///:memory:",
-        supabase_url="", supabase_service_key="", openclaw_url="", openclaw_token="",
+        openclaw_url="", openclaw_token="",
         openclaw_model="", openclaw_timeout=1, unsplash_key="", posts_per_run=1,
         llm_providers=tuple(providers),
         llm_write_chain=write or names,

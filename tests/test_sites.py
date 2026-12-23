@@ -22,7 +22,7 @@ def _seed(engine, slug="acme", **overrides):
         name="Acme", author="Acme", base_url="https://acme.example/",
         intro="You write for Acme.", topic_scope="Only about anvils.",
         cta=None, image_fallbacks=None, links=None, vocab=None,
-        api_url=None, api_token="", about_file_path=None, data_source=None,
+        api_url=None, api_token="", about_file_path=None,
     )
     fields.update(overrides)
     store.upsert_site(engine, slug, **fields)
@@ -62,7 +62,6 @@ def test_full_site_fields_are_read():
         api_url="https://acme.example/api/posts/",
         api_token=" secret ",
         about_file_path="/data/acme.json",
-        data_source="acme-source",
     )
     site = load_site(engine, "acme")
     assert site.author == "Acme Team" and site.cta == "the Acme tool"
@@ -72,7 +71,6 @@ def test_full_site_fields_are_read():
     assert site.page_link("category", "x", "X") is None
     assert site.api_url == "https://acme.example/api/posts"
     assert site.api_token == "secret"
-    assert site.data_source == "acme-source"
     assert site.about_file_path == "/data/acme.json"
 
 

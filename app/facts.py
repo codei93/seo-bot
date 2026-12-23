@@ -35,9 +35,10 @@ File format (schema 1)::
       ]
     }
 
-A site with no database writes this file by hand (``axes`` may be empty and a
-fact's ``scope`` may be ``{}`` for facts that apply everywhere). For DutyPricing
-it is generated from Supabase by ``python -m app.export_data``.
+Every site writes or generates this file outside the bot (``axes`` may be empty
+and a fact's ``scope`` may be ``{}`` for facts that apply everywhere) and points
+``sites.about_file_path`` at it. The format is schema 1; malformed data is
+rejected rather than partially loaded.
 
 Where the file actually lives — a local path, or an http(s) URL if it's hosted
 elsewhere — is `sites.about_file_path` in the bot's own database (`app/sites.py`
@@ -202,19 +203,15 @@ def empty_data(site_id: str = "") -> SiteData:
 def load_data(site: Site) -> SiteData:
     """Read and validate *site*'s facts file (``sites.about_file_path``)."""
     location = site.about_file_path
-    how = (
-        f"Generate it with: python -m app.export_data --site {site.id}"
-        if site.data_source
-        else "Write it by hand (see _docs/site-data.md) and set about_file_path on the site row."
-    )
+    how = "Write it by hand (or generate it externally) and set about_file_path on the site row."
     if not location:
         raise DataError(f"No facts file configured for site {site.id!r}. {how}")
     try:
         text = fetch_text(location)
     except FetchError as err:
         # The row points somewhere, but there's nothing there yet — the common
-        # case is simply "the exporter hasn't run yet", so repeat the same
-        # guidance rather than leaving the operator to work out why.
+        # first-run case — so repeat the same guidance rather than leaving the
+        # operator to work out why.
         raise DataError(f"Cannot read {location}: {err}. {how}") from err
     try:
         raw = json.loads(text)

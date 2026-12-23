@@ -1,7 +1,7 @@
 """Assembles a draft post and sends it to the site's API endpoint.
 
-The bot no longer writes to any site's database. It POSTs one JSON payload to
-the site's own endpoint (see `_docs/site-api.md`) and the site decides how to
+The bot never writes to any site's database. It POSTs one JSON payload to
+the site's own endpoint (see `context/architecture.md`) and the site decides how to
 store it: DutyPricing maps the scope keys to its rows and inserts into
 `blog_posts`, another site might call WordPress. Either way the contract is the
 same, and **the post always lands as a draft** — the payload has no "publish"

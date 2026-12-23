@@ -82,7 +82,6 @@ def run(tmp_path, monkeypatch):
         api_url="https://acme.test/api/posts",
         api_token="acme-token",
         about_file_path=str(data_path),
-        data_source="",
     )
     for kind, path in fixture_ref_locations().items():
         store.set_reference(engine, "acme", kind, path)

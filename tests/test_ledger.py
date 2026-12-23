@@ -24,10 +24,10 @@ def _engine():
     store.ensure_schema(engine)
     store.upsert_site(engine, "acme", name="Acme", author="A", base_url="https://acme.test",
                       intro="i", topic_scope="t", cta="c", image_fallbacks=[], links={}, vocab={},
-                      api_url="", about_file_path="", data_source="")
+                      api_url="", about_file_path="")
     store.upsert_site(engine, "other", name="Other", author="A", base_url="https://other.test",
                       intro="i", topic_scope="t", cta="c", image_fallbacks=[], links={}, vocab={},
-                      api_url="", about_file_path="", data_source="")
+                      api_url="", about_file_path="")
     return engine
 
 

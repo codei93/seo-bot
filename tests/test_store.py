@@ -19,7 +19,7 @@ def test_ensure_schema_is_idempotent():
     store.ensure_schema(engine)  # second call must not error
     store.upsert_site(engine, "acme", name="Acme", author="A", base_url="https://acme.test",
                       intro="i", topic_scope="t", cta="c", image_fallbacks=[], links={}, vocab={},
-                      api_url="", about_file_path="", data_source="")
+                      api_url="", about_file_path="")
     assert store.list_site_slugs(engine) == ["acme"]
 
 
@@ -40,7 +40,7 @@ def test_upsert_site_round_trips_json_columns():
         links={"blog": {"path": "/blog", "anchor": "blog"}},
         vocab={"rate_noun": "fee schedule"},
         api_url="https://acme.test/api", api_token="tok-abc",
-        about_file_path="/data/x.json", data_source="",
+        about_file_path="/data/x.json",
     )
     row = store.get_site_row(engine, "acme")
     assert row["api_token"] == "tok-abc"
@@ -53,10 +53,10 @@ def test_upsert_site_updates_in_place_not_a_duplicate():
     engine = _engine()
     store.upsert_site(engine, "acme", name="Acme", author="A", base_url="https://acme.test",
                       intro="i", topic_scope="t", cta="c", image_fallbacks=[], links={}, vocab={},
-                      api_url="", about_file_path="", data_source="")
+                      api_url="", about_file_path="")
     store.upsert_site(engine, "acme", name="Acme Renamed", author="A", base_url="https://acme.test",
                       intro="i", topic_scope="t", cta="c", image_fallbacks=[], links={}, vocab={},
-                      api_url="", about_file_path="", data_source="")
+                      api_url="", about_file_path="")
     assert store.list_site_slugs(engine) == ["acme"]
     assert store.get_site_row(engine, "acme")["name"] == "Acme Renamed"
 
@@ -72,8 +72,7 @@ def test_ensure_schema_adds_api_token_to_an_existing_sites_table():
                 base_url VARCHAR(500) NOT NULL, intro TEXT NOT NULL,
                 topic_scope TEXT NOT NULL, cta VARCHAR(255),
                 image_fallbacks JSON, links JSON, vocab JSON,
-                api_url VARCHAR(500), about_file_path VARCHAR(1000),
-                data_source VARCHAR(100)
+                api_url VARCHAR(500), about_file_path VARCHAR(1000)
             )
         """)
         conn.exec_driver_sql("""
@@ -92,7 +91,7 @@ def test_get_reference_paths_empty_when_none_set():
     engine = _engine()
     store.upsert_site(engine, "acme", name="Acme", author="A", base_url="https://acme.test",
                       intro="i", topic_scope="t", cta="c", image_fallbacks=[], links={}, vocab={},
-                      api_url="", about_file_path="", data_source="")
+                      api_url="", about_file_path="")
     assert store.get_reference_paths(engine, "acme") == {}
 
 
@@ -100,7 +99,7 @@ def test_delete_site_cascades_to_both_references_and_keywords():
     engine = _engine()
     store.upsert_site(engine, "acme", name="Acme", author="A", base_url="https://acme.test",
                       intro="i", topic_scope="t", cta="c", image_fallbacks=[], links={}, vocab={},
-                      api_url="", about_file_path="", data_source="")
+                      api_url="", about_file_path="")
     store.set_reference(engine, "acme", "voice", "/files/voice.md")
     with engine.begin() as conn:
         conn.execute(sa.insert(store.keywords).values(

@@ -72,7 +72,6 @@ def test_cleartariff_seeds_and_loads_with_its_own_shape():
         "https://cleartariff.com/origin/cn", "importing from China",         # not /{key} -> /ke style
     )
     assert site.cta == "the ClearTariff estimator"
-    assert site.data_source == ""   # hand-maintained, no exporter
 
 
 def test_cleartariff_has_its_own_vocab_not_dutypricings():

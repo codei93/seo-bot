@@ -10,9 +10,7 @@ app/facts.py              A site's facts file: uniform schema, loading, lookup
 app/ledger.py             Per-site keyword ledger (checked before any generation work)
 app/remote_file.py        Fetch a local-or-remote file's text (facts/reference files)
 app/publish.py            Draft assembly + POST to the site's API (always a draft)
-app/export_data.py        DutyPricing's Supabase -> its facts file
 app/seed_site.py          Load a site.json-shaped file (+ references) into the database
-app/db.py                 DutyPricing's Supabase client (read-only; export_data.py only)
 app/clients/              External API clients
   __init__.py
   llm.py                  Provider-agnostic LLM client (fallback chain per stage)

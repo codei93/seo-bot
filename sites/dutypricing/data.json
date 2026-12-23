@@ -1,0 +1,938 @@
+{
+  "schema": 1,
+  "site": "dutypricing",
+  "generated_at": "2026-12-23T06:21:54+00:00",
+  "axes": {
+    "country": [
+      {
+        "key": "eg",
+        "name": "Egypt",
+        "attrs": {
+          "code": "EG",
+          "currency_code": "EGP",
+          "de_minimis_usd": 0.0,
+          "description": "Ordering from [AliExpress](https://www.aliexpress.com) into Egypt means your parcel clears through the [Egyptian Tax Authority](https://www.eta.gov.eg) (ETA) and the Nafeza single-window platform, which requires an ACI declaration before shipping. Egypt import duties range from 5% on electronics to 40% on clothing, layered with 14% VAT and excise on specific categories. The egypt customs tariff sets the rate for each product line, and this tool applies it to your CIF value so the custom duties in egypt you'll owe are clear upfront. Because egypt import tariffs vary so widely by category, the breakdown above shows duty, VAT and excise separately for your true landed cost. Either way, the egypt import tax line in the result shows the exact amount Egyptian Customs will charge, so the number you pay is the number the estimate returns.",
+          "meta_description": "Free Egypt customs duty calculator - see exactly how much import duty and 14% VAT your AliExpress parcel pays before it reaches you.",
+          "how_duties_calculated": "\nEgyptian Customs, under the Egyptian Tax Authority (ETA), assesses import duties through the Nafeza single-window platform. Since 2021, all shipments to Egypt require an Advance Cargo Information (ACI) declaration filed at least 48 hours before departure, generating a unique ACID number that tracks the consignment through customs. Importers register on the Nafeza portal and use electronic signatures to submit declarations.\n\nDuty rates vary significantly by product category: electronics attract 5%, appliances and accessories 20%, cosmetics 30%, and clothing up to 40%. After import duty, VAT at 14% is applied on the duty-inclusive CIF value. Excise duty at 5% applies to cosmetics and certain luxury goods. Use this Egypt import duty calculator to see your complete landed-cost breakdown based on current ETA rates.\n",
+          "example_calculation": "\nImagine a $50 electronics item shipped to Cairo, Egypt. Shipping is $12, so the CIF value is $62. Import duty at 5% is $3.10. VAT at 14% on the duty-inclusive amount is $9.11. Total landed cost is $74.21. In Egyptian pounds at 48.5 EGP/USD, that is approximately EGP 3,599.\n"
+        }
+      },
+      {
+        "key": "gh",
+        "name": "Ghana",
+        "attrs": {
+          "code": "GH",
+          "currency_code": "GHS",
+          "de_minimis_usd": 0.0,
+          "description": "When you import from AliExpress, Amazon or Alibaba into Ghana, the Ghana Revenue Authority (GRA) clears your parcel through the ICUMS platform and assesses charges on its CIF value. As a duty tax calculator, this tool applies the rate set by your product's line in the customs tariff — from 0% up to 20% duty — plus 15% VAT, NHIL, GETFund and COVID levies. The tax on imported goods in Ghana therefore stacks several charges, and the breakdown above shows each one so your total landed cost is clear before you order.",
+          "meta_description": "Ghana Import Duty Calculator: see 15% VAT, NHIL and GETFund at GRA rates in cedis for your AliExpress order. Know your full levy before you pay.",
+          "how_duties_calculated": "\nThe Ghana Revenue Authority (GRA), through its Customs Division, assesses import duties via the Integrated Customs Management System (ICUMS) — a single-window platform that replaced the older GCMS and PAARS systems. All declarations are filed through UNIPASS/ICUMS, where clearing agents submit invoices, bills of lading, and permits electronically.\n\nGRA duties are based on the CIF value using the Harmonized Commodity Description and Coding System. Import duty rates range from 0% for solar energy to 20% for electronics, appliances, and accessories, and up to 20% for clothing. After duty, VAT at 12.5% is applied on the duty-inclusive value, along with a 2.5% import levy. Cosmetics attract an additional 2.5% excise duty. Use this Ghana customs duty calculator to get a precise landed-cost estimate based on current GRA rates before you buy.\n",
+          "example_calculation": "\nFor a $50 electronics item shipped to Accra, Ghana, the shipping estimate is $22. The CIF value is $72. Import duty at 20% is $14.40. VAT at 12.5% on the duty-inclusive CIF is $10.80. The 2.5% levy adds $1.80. Total landed cost comes to $99.00. In Ghanaian cedis at 15.5 GHS/USD, that is approximately GHS 1,535.\n"
+        }
+      },
+      {
+        "key": "ke",
+        "name": "Kenya",
+        "attrs": {
+          "code": "KE",
+          "currency_code": "KES",
+          "de_minimis_usd": 0.0,
+          "description": "Shopping from AliExpress, Amazon or Alibaba and shipping to Kenya means the Kenya Revenue Authority (KRA) assesses charges on arrival. The custom duty tax you pay depends on your product category, with import duty, 16% VAT and a 1.5% railway development levy applied to the CIF value of your parcel. Before your goods reach import customs, this tool breaks down every charge — CIF value, duty, VAT and fees — so the customs duty on imports is clear upfront. Whether you're bringing in electronics, clothing or machinery, you'll see the true landed cost based on current KRA rates.",
+          "meta_description": "Import Duty Calculator Kenya: estimate KRA rates incl. 16% VAT in KES before you buy on AliExpress. Know your true landed cost—no customs surprises at pickup.",
+          "how_duties_calculated": "\nThe Kenya Revenue Authority (KRA) calculates import duties using the CIF method — Cost, Insurance, and Freight. When you buy from AliExpress or another international store, the CIF value is your product price plus the shipping cost. KRA then applies the East African Community Common External Tariff (EAC CET) to determine your import duty rate, which varies by product category from 0% for machinery and solar energy up to 25% for electronics and accessories.\n\nAfter import duty, KRA charges Value Added Tax (VAT) at 16% on the combined CIF value plus duty amount. An Import Declaration Fee (IDF) of 2% of the CIF value and a Railway Development Levy (RDL) of 1.5% are also applied. Certain goods like cosmetics attract additional excise duty at 5%. All declarations are processed through KRA's Simba 2005 System, and importers typically work with licensed clearing agents to handle documentation. Use this Kenya customs duty calculator to get your exact breakdown based on current KRA rates.\n",
+          "example_calculation": "\nLet's calculate the landed cost for a $50 electronics item shipped to Kenya through AliExpress.\n\nThe shipping estimate is $15, giving a CIF value of $65. Import duty at 25% is $16.25. VAT at 16% on the duty-inclusive value comes to $13.00. The Import Declaration Fee at 2% of CIF adds $1.30, and the Railway Development Levy at 1.5% adds $0.98. Your total landed cost is $96.53. In Kenyan shillings at the current rate of 130 KES/USD, that is approximately KES 12,549.\n"
+        }
+      },
+      {
+        "key": "ng",
+        "name": "Nigeria",
+        "attrs": {
+          "code": "NG",
+          "currency_code": "NGN",
+          "de_minimis_usd": 0.0,
+          "description": "Importing from AliExpress, Amazon or Alibaba into Nigeria means the Nigeria Customs Service (NCS) assesses charges when your parcel lands. The customs and import taxes cover import duty of 5% to 35% by category, 7.5% VAT, and excise on goods like cosmetics and spirits. This tool itemises every one of your customs import fees — duty, VAT, surcharge and levies — against the CIF value so nothing is hidden. Seeing the full picture of duties and taxes before you check out helps you budget for delivery to Lagos, Abuja or anywhere in Nigeria.",
+          "meta_description": "Custom duties in Nigeria: see 7.5% VAT and NCS rates in naira for your AliExpress order to Lagos. Know your full customs bill before you pay.",
+          "how_duties_calculated": "\nNigeria Customs Service (NCS) determines import duties based on the CIF value — the product price plus insurance and freight to a Nigerian port like Apapa or Tin Can Island in Lagos. All imports require an e-Form M processed through the importer's bank before shipping, and a Pre-Arrival Assessment Report (PAAR) is generated once documents are verified. Clearing agents submit a Single Goods Declaration (SGD) through the NICIS II platform.\n\nImport duty rates under the ECOWAS Common External Tariff range from 5% for machinery to 35% for clothing and cosmetics. After duty, VAT at 7.5% is charged on the CIF-plus-duty amount. An administrative charge of 1% of the FOB value is also collected. Excise duties of 5% apply to cosmetics and similar categories. Use this Nigeria import tax calculator to estimate your full landed cost based on current NCS rates before you place your next order.\n",
+          "example_calculation": "\nConsider a $50 electronics item shipped to Lagos, Nigeria. Shipping is estimated at $20, so the CIF value is $70. Import duty at 20% adds $14.00. VAT at 7.5% on the duty-inclusive amount is $6.30. The 1% administrative charge on the $50 FOB value adds $0.50. Your total landed cost is $90.80. In Nigerian naira at 1,580 NGN/USD, that is approximately NGN 143,464.\n"
+        }
+      },
+      {
+        "key": "rw",
+        "name": "Rwanda",
+        "attrs": {
+          "code": "RW",
+          "currency_code": "RWF",
+          "de_minimis_usd": 0.0,
+          "description": "Importing from [AliExpress](https://www.aliexpress.com) into Rwanda routes your parcel through the Rwanda Revenue Authority (RRA) and the Rwanda Electronic Single Window, which values goods on a CIF basis. The duty on imported goods follows the EAC Common External Tariff at 0%, 10% or 25%, and 18% VAT plus withholding tax may also apply. This tool separates the import duty, VAT and levies so the relationship between import duty vat and your final landed cost is clear before you commit to a purchase. Whether you look for duty or tax, the [East African Community](https://www.eac.int) tariff and 18% VAT from the [Rwanda Revenue Authority](https://rra.gov.rw) are applied the same way by the rwanda import tax calculator, so one accurate landed-cost estimate covers every search.",
+          "meta_description": "Free Rwanda import duty calculator - estimate East African Community duty, 18% VAT and landed cost at Rwanda Revenue Authority rates before you order.",
+          "how_duties_calculated": "\nRwanda Revenue Authority (RRA) administers import duties through the Rwanda Electronic Single Window (ReSW), a paperless system that integrates customs clearance with other government agencies including the Rwanda Development Board and Rwanda Bureau of Standards. Importers register online and submit declarations through licensed clearing agents, with all documentation handled digitally.\n\nRwanda applies the EAC Common External Tariff, with import duty rates ranging from 0% for electronics, machinery, smartphones, and solar energy up to 25% for appliances and accessories, and 35% for cosmetics and clothing. After duty, RRA charges VAT at 18% plus combined levies of 1.9% — comprising a 1.5% import declaration levy, 0.2% AU levy, and 0.2% quality inspection fee. Rwanda does not offer a commercial de minimis threshold, so the full CIF value is always assessed. Use this Rwanda customs duty calculator to estimate your total landed cost based on current RRA rates.\n",
+          "example_calculation": "\nConsider a $50 electronics item shipped to Kigali, Rwanda. Shipping is $22, giving a CIF value of $72. Import duty at 25% adds $18.00. VAT at 18% on the duty-inclusive CIF is $16.20. Combined levies at 1.9% add $1.37. Your total landed cost is $107.57. In Rwandan francs at 1,350 RWF/USD, that is approximately RWF 145,220.\n"
+        }
+      },
+      {
+        "key": "za",
+        "name": "South Africa",
+        "attrs": {
+          "code": "ZA",
+          "currency_code": "ZAR",
+          "de_minimis_usd": 0.0,
+          "description": "When you buy from [AliExpress](https://www.aliexpress.com) and ship to South Africa, the [South African Revenue Service](https://www.sars.gov.za) (SARS) sets the import duties South Africa applies to your parcel. South Africa customs duties range from 0% on electronics and machinery to 45% on clothing, on top of 15% VAT calculated with the standard 10% upliftment. Knowing your sa import duty upfront matters, because the South African custom duties and the import tariffs in South Africa vary sharply by product category. This tool applies the current import duty rates South Africa uses so you see the true landed cost, and it works as a custom duties calculator South Africa shoppers can check before every purchase. The south africa tariffs on imports fall most heavily on apparel, so import tax on clothes south africa is among the highest at up to 45% — enter your item above for an instant estimate.",
+          "meta_description": "Free South Africa import duty calculator - see exactly what you pay in import and VAT on your AliExpress order at current SARS rates before it ships.",
+          "how_duties_calculated": "\nThe South African Revenue Service (SARS) calculates customs duties under the Customs and Excise Act of 1964. The customs value is based on the transaction price plus freight and insurance to a South African port. All import declarations are submitted electronically through SARS's eFiling platform or via EDI (Electronic Data Interchange), using a SAD500 declaration form.\n\nSouth Africa's duty rates vary widely: electronics and machinery attract 0%, while clothing can reach 45% and accessories 30%. VAT is charged at 15%, but uniquely, SARS applies a 10% upliftment on the customs value before calculating VAT — meaning the VAT base is (customs value × 110%) plus any non-rebated duties. Additional ad valorem excise duties apply to luxury or non-essential items like perfumes and firearms. Try this South Africa customs duty calculator to estimate your landed cost at current SARS rates.\n",
+          "example_calculation": "\nTake a $50 electronics item shipped to Johannesburg, South Africa. Shipping is $18, giving a CIF value of $68. Import duty is 0% for electronics, so duty is $0. VAT is calculated on the uplifted value: ($68 × 110%) × 15% = $11.22. Your total landed cost is $79.22. In South African rand at 18.5 ZAR/USD, that is approximately R1,466.\n"
+        }
+      },
+      {
+        "key": "tz",
+        "name": "Tanzania",
+        "attrs": {
+          "code": "TZ",
+          "currency_code": "TZS",
+          "de_minimis_usd": 0.0,
+          "description": "Buying from AliExpress, Amazon or Alibaba and shipping to Tanzania puts your parcel through the Tanzania Revenue Authority (TRA) and its TANCIS system, which values goods on a CIF basis. It works as a duty calculator customs officers and importers alike rely on, applying import duty of 0%, 10% or 25% under the EAC Common External Tariff, 18% VAT, and railway and inspection levies. This tool lists your import duty fees line by line so the vat on imports and every other charge is visible before you order. Because duty and vat are calculated in sequence — VAT applies to the CIF value plus the duty already added — the breakdown above shows each step so your total matches what the TRA will charge.",
+          "meta_description": "Tanzania Import Duty Calculator: see 18% VAT and TRA rates for your AliExpress order in TZS - know exactly what you pay before checkout.",
+          "how_duties_calculated": "\nTanzania Revenue Authority (TRA) administers import duties under the East African Community Customs Management Act (EACCMA) 2004. All declarations are filed through the Tanzania Customs Integrated System (TANCIS), which processes both imports and exports online. Importers must appoint a licensed Clearing and Forwarding Agent (CFA) to handle documentation, and declarations should be submitted at least seven days before the vessel arrives at Dar es Salaam port.\n\nTRA calculates duty on the CIF value using EAC CET rates, which range from 0% for machinery and solar energy to 25% for electronics, clothing, and accessories, with cosmetics reaching 35%. After import duty, VAT at 18% is applied on the duty-inclusive CIF value. Certain categories like cosmetics and electronics also attract a 10% excise duty. TANCIS uses an Integrated Query System (IQS) that automatically rejects incomplete declarations. Use this Tanzania import tax calculator to estimate your landed cost using current TRA rates.\n",
+          "example_calculation": "\nSuppose you import $50 of electronics into Tanzania with $20 shipping. The CIF value is $70. Import duty at 25% adds $17.50. VAT at 18% on the duty-inclusive value comes to $15.75. The 10% excise duty adds $7.00. Total landed cost is $110.25. In Tanzanian shillings at 2,680 TZS/USD, that is approximately TZS 295,470.\n"
+        }
+      },
+      {
+        "key": "ug",
+        "name": "Uganda",
+        "attrs": {
+          "code": "UG",
+          "currency_code": "UGX",
+          "de_minimis_usd": 0.0,
+          "description": "When you order from [AliExpress](https://www.aliexpress.com) to Uganda, the [Uganda Revenue Authority](https://ura.go.ug) (URA) clears goods through ASYCUDA World and values them on a CIF basis. As an import cost calculator, this tool applies import duty of 0%, 10% or 25% under the [East African Community](https://www.eac.int) (EAC) Common External Tariff, 18% VAT, a 1.5% infrastructure levy and withholding tax where it applies. Seeing the full picture of import duties and taxes before you order helps you budget accurately, since Uganda applies no commercial de minimis and even small parcels are assessed.",
+          "meta_description": "Free Uganda import duty calculator. Get exact URA import duty and 18% VAT in seconds and see your total landed cost before you commit.",
+          "how_duties_calculated": "\nUganda Revenue Authority (URA) assesses import duties under the EAC Customs Management Act using the ASYCUDA World system — an online platform that allows self-declaration, assessment, and payment of taxes from anywhere with an internet connection. Importers can access ASYCUDA through the Uganda Electronic Single Window and must work with a licensed clearing agent to lodge declarations.\n\nImport duty follows the EAC CET bands: 0% for machinery, solar energy, and smartphones, 25% for electronics and clothing, and 35% for cosmetics. After duty, URA charges VAT at 18% plus combined levies totaling 9.5% — comprising a 1.5% infrastructure levy, 2% import declaration fee, and 6% withholding tax that is creditable against income tax. Uganda does not offer a commercial de minimis threshold, so every shipment is assessed on its full CIF value regardless of order size. Use this Uganda import duty calculator to see the full breakdown at current URA rates before you ship.\n",
+          "example_calculation": "\nFor a $50 electronics item shipped to Kampala, Uganda, shipping is $22. The CIF value is $72. Import duty at 25% adds $18.00. VAT at 18% on the duty-inclusive CIF is $16.20. The combined levies at 9.5% add $6.84. Your total landed cost is $113.04. In Ugandan shillings at 3,750 UGX/USD, that is approximately UGX 423,900.\n"
+        }
+      }
+    ],
+    "category": [
+      {
+        "key": "accessories",
+        "name": "Accessories"
+      },
+      {
+        "key": "appliances",
+        "name": "Appliances"
+      },
+      {
+        "key": "clothing",
+        "name": "Clothing"
+      },
+      {
+        "key": "cosmetics",
+        "name": "Cosmetics"
+      },
+      {
+        "key": "electronics",
+        "name": "Electronics"
+      },
+      {
+        "key": "machinery",
+        "name": "Machinery"
+      },
+      {
+        "key": "phones-computers",
+        "name": "Phones & Computers"
+      },
+      {
+        "key": "solar-energy",
+        "name": "Solar Energy"
+      }
+    ],
+    "provider": [
+      {
+        "key": "aliexpress",
+        "name": "AliExpress",
+        "attrs": {
+          "url": "https://aliexpress.com"
+        }
+      }
+    ]
+  },
+  "facts": [
+    {
+      "scope": {
+        "country": "eg",
+        "category": "accessories"
+      },
+      "label": "Accessories",
+      "text": "40% import duty, 14% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "eg",
+        "category": "appliances"
+      },
+      "label": "Appliances",
+      "text": "40% import duty, 14% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "eg",
+        "category": "clothing"
+      },
+      "label": "Clothing",
+      "text": "40% import duty, 14% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "eg",
+        "category": "cosmetics"
+      },
+      "label": "Cosmetics",
+      "text": "40% import duty, 14% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "eg",
+        "category": "electronics"
+      },
+      "label": "Electronics",
+      "text": "40% import duty, 14% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "eg",
+        "category": "machinery"
+      },
+      "label": "Machinery",
+      "text": "5% import duty, 14% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "eg",
+        "category": "phones-computers"
+      },
+      "label": "Phones & Computers",
+      "text": "38.5% import duty, 14% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "eg",
+        "category": "solar-energy"
+      },
+      "label": "Solar Energy",
+      "text": "0% import duty, 0% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "gh",
+        "category": "accessories"
+      },
+      "label": "Accessories",
+      "text": "20% import duty, 20% VAT, 0% excise, 1.7% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "gh",
+        "category": "appliances"
+      },
+      "label": "Appliances",
+      "text": "20% import duty, 20% VAT, 0% excise, 1.7% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "gh",
+        "category": "clothing"
+      },
+      "label": "Clothing",
+      "text": "20% import duty, 20% VAT, 0% excise, 1.7% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "gh",
+        "category": "cosmetics"
+      },
+      "label": "Cosmetics",
+      "text": "20% import duty, 20% VAT, 0% excise, 1.7% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "gh",
+        "category": "electronics"
+      },
+      "label": "Electronics",
+      "text": "20% import duty, 20% VAT, 0% excise, 1.7% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "gh",
+        "category": "machinery"
+      },
+      "label": "Machinery",
+      "text": "5% import duty, 20% VAT, 0% excise, 1.7% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "gh",
+        "category": "phones-computers"
+      },
+      "label": "Phones & Computers",
+      "text": "10% import duty, 20% VAT, 0% excise, 1.7% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "gh",
+        "category": "solar-energy"
+      },
+      "label": "Solar Energy",
+      "text": "0% import duty, 0% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ke",
+        "category": "accessories"
+      },
+      "label": "Accessories",
+      "text": "25% import duty, 16% VAT, 0% excise, 4.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ke",
+        "category": "appliances"
+      },
+      "label": "Appliances",
+      "text": "25% import duty, 16% VAT, 0% excise, 4.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ke",
+        "category": "clothing"
+      },
+      "label": "Clothing",
+      "text": "25% import duty, 16% VAT, 0% excise, 4.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ke",
+        "category": "cosmetics"
+      },
+      "label": "Cosmetics",
+      "text": "35% import duty, 16% VAT, 5% excise, 4.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ke",
+        "category": "electronics"
+      },
+      "label": "Electronics",
+      "text": "25% import duty, 16% VAT, 0% excise, 4.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ke",
+        "category": "machinery"
+      },
+      "label": "Machinery",
+      "text": "0% import duty, 16% VAT, 0% excise, 4.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ke",
+        "category": "phones-computers"
+      },
+      "label": "Phones & Computers",
+      "text": "0% import duty, 16% VAT, 0% excise, 4.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ke",
+        "category": "solar-energy"
+      },
+      "label": "Solar Energy",
+      "text": "0% import duty, 0% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ng",
+        "category": "accessories"
+      },
+      "label": "Accessories",
+      "text": "20% import duty, 7.5% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ng",
+        "category": "appliances"
+      },
+      "label": "Appliances",
+      "text": "20% import duty, 7.5% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ng",
+        "category": "clothing"
+      },
+      "label": "Clothing",
+      "text": "20% import duty, 7.5% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ng",
+        "category": "cosmetics"
+      },
+      "label": "Cosmetics",
+      "text": "20% import duty, 7.5% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ng",
+        "category": "electronics"
+      },
+      "label": "Electronics",
+      "text": "20% import duty, 7.5% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ng",
+        "category": "machinery"
+      },
+      "label": "Machinery",
+      "text": "5% import duty, 0% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ng",
+        "category": "phones-computers"
+      },
+      "label": "Phones & Computers",
+      "text": "10% import duty, 7.5% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ng",
+        "category": "solar-energy"
+      },
+      "label": "Solar Energy",
+      "text": "0% import duty, 0% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "rw",
+        "category": "accessories"
+      },
+      "label": "Accessories",
+      "text": "25% import duty, 18% VAT, 0% excise, 1.9% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "rw",
+        "category": "appliances"
+      },
+      "label": "Appliances",
+      "text": "25% import duty, 18% VAT, 0% excise, 1.9% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "rw",
+        "category": "clothing"
+      },
+      "label": "Clothing",
+      "text": "25% import duty, 18% VAT, 0% excise, 1.9% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "rw",
+        "category": "cosmetics"
+      },
+      "label": "Cosmetics",
+      "text": "35% import duty, 18% VAT, 0% excise, 1.9% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "rw",
+        "category": "electronics"
+      },
+      "label": "Electronics",
+      "text": "25% import duty, 18% VAT, 0% excise, 1.9% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "rw",
+        "category": "machinery"
+      },
+      "label": "Machinery",
+      "text": "0% import duty, 18% VAT, 0% excise, 1.9% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "rw",
+        "category": "phones-computers"
+      },
+      "label": "Phones & Computers",
+      "text": "0% import duty, 18% VAT, 0% excise, 1.9% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "rw",
+        "category": "solar-energy"
+      },
+      "label": "Solar Energy",
+      "text": "0% import duty, 0% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "tz",
+        "category": "accessories"
+      },
+      "label": "Accessories",
+      "text": "25% import duty, 18% VAT, 0% excise, 2.6% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "tz",
+        "category": "appliances"
+      },
+      "label": "Appliances",
+      "text": "25% import duty, 18% VAT, 0% excise, 2.6% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "tz",
+        "category": "clothing"
+      },
+      "label": "Clothing",
+      "text": "25% import duty, 18% VAT, 0% excise, 2.6% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "tz",
+        "category": "cosmetics"
+      },
+      "label": "Cosmetics",
+      "text": "35% import duty, 18% VAT, 10% excise, 2.6% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "tz",
+        "category": "electronics"
+      },
+      "label": "Electronics",
+      "text": "25% import duty, 18% VAT, 0% excise, 2.6% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "tz",
+        "category": "machinery"
+      },
+      "label": "Machinery",
+      "text": "0% import duty, 18% VAT, 0% excise, 2.6% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "tz",
+        "category": "phones-computers"
+      },
+      "label": "Phones & Computers",
+      "text": "0% import duty, 18% VAT, 0% excise, 2.6% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "tz",
+        "category": "solar-energy"
+      },
+      "label": "Solar Energy",
+      "text": "0% import duty, 0% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ug",
+        "category": "accessories"
+      },
+      "label": "Accessories",
+      "text": "25% import duty, 18% VAT, 0% excise, 9.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ug",
+        "category": "appliances"
+      },
+      "label": "Appliances",
+      "text": "25% import duty, 18% VAT, 0% excise, 9.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ug",
+        "category": "clothing"
+      },
+      "label": "Clothing",
+      "text": "25% import duty, 18% VAT, 0% excise, 9.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ug",
+        "category": "cosmetics"
+      },
+      "label": "Cosmetics",
+      "text": "35% import duty, 18% VAT, 0% excise, 9.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ug",
+        "category": "electronics"
+      },
+      "label": "Electronics",
+      "text": "25% import duty, 18% VAT, 0% excise, 9.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ug",
+        "category": "machinery"
+      },
+      "label": "Machinery",
+      "text": "0% import duty, 18% VAT, 0% excise, 9.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ug",
+        "category": "phones-computers"
+      },
+      "label": "Phones & Computers",
+      "text": "0% import duty, 18% VAT, 0% excise, 9.5% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "ug",
+        "category": "solar-energy"
+      },
+      "label": "Solar Energy",
+      "text": "0% import duty, 0% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "za",
+        "category": "accessories"
+      },
+      "label": "Accessories",
+      "text": "30% import duty, 15% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "za",
+        "category": "appliances"
+      },
+      "label": "Appliances",
+      "text": "20% import duty, 15% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "za",
+        "category": "clothing"
+      },
+      "label": "Clothing",
+      "text": "45% import duty, 15% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "za",
+        "category": "cosmetics"
+      },
+      "label": "Cosmetics",
+      "text": "20% import duty, 15% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "za",
+        "category": "electronics"
+      },
+      "label": "Electronics",
+      "text": "0% import duty, 15% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "za",
+        "category": "machinery"
+      },
+      "label": "Machinery",
+      "text": "0% import duty, 15% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "za",
+        "category": "phones-computers"
+      },
+      "label": "Phones & Computers",
+      "text": "0% import duty, 15% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    },
+    {
+      "scope": {
+        "country": "za",
+        "category": "solar-energy"
+      },
+      "label": "Solar Energy",
+      "text": "10% import duty, 15% VAT, 0% excise, 0% levy",
+      "source": "DutyPricing database (tax_rates)",
+      "updated": "2026-12-23"
+    }
+  ],
+  "posts": [
+    {
+      "slug": "importing-from-aliexpress-to-uganda-duties-and-taxes",
+      "title": "Importing from AliExpress to Uganda: Duties and Taxes",
+      "url": "https://dutypricing.com/en/blog/importing-from-aliexpress-to-uganda-duties-and-taxes",
+      "scope": {
+        "country": "ug",
+        "category": "appliances",
+        "provider": "aliexpress"
+      },
+      "published_at": "2026-08-08T09:02:03.330748+00:00"
+    },
+    {
+      "slug": "uganda-import-declaration-fee-explained",
+      "title": "Uganda Import Declaration Fee Explained",
+      "url": "https://dutypricing.com/en/blog/uganda-import-declaration-fee-explained",
+      "scope": {
+        "country": "ug",
+        "category": "solar-energy"
+      },
+      "published_at": "2026-08-07T04:10:36.942529+00:00"
+    },
+    {
+      "slug": "what-is-import-duty-a-complete-guide",
+      "title": "What Is Import Duty? A Complete Guide",
+      "url": "https://dutypricing.com/en/blog/what-is-import-duty-a-complete-guide",
+      "scope": {
+        "provider": "aliexpress"
+      },
+      "published_at": "2026-08-07T03:50:16.617135+00:00"
+    },
+    {
+      "slug": "how-does-aliexpress-estimate-duties",
+      "title": "How Does AliExpress Estimate Duties?",
+      "url": "https://dutypricing.com/en/blog/how-does-aliexpress-estimate-duties",
+      "scope": {
+        "provider": "aliexpress"
+      },
+      "published_at": "2026-08-07T03:39:33.74377+00:00"
+    },
+    {
+      "slug": "how-egypt-customs-duty-is-calculated",
+      "title": "How Egypt Customs Duty Is Calculated",
+      "url": "https://dutypricing.com/en/blog/how-egypt-customs-duty-is-calculated",
+      "scope": {
+        "country": "eg",
+        "category": "machinery"
+      },
+      "published_at": "2026-08-06T11:05:49.536864+00:00"
+    },
+    {
+      "slug": "how-much-will-customs-charge-me-a-simple-guide",
+      "title": "How Much Will Customs Charge Me? A Simple Guide",
+      "url": "https://dutypricing.com/en/blog/how-much-will-customs-charge-me-a-simple-guide",
+      "scope": {
+        "provider": "aliexpress"
+      },
+      "published_at": "2026-08-04T13:12:02.127+00:00"
+    },
+    {
+      "slug": "aliexpress-customs-clearance-in-tanzania-appliance-import-guide",
+      "title": "AliExpress Customs Clearance in Tanzania: Appliance Import Guide",
+      "url": "https://dutypricing.com/en/blog/aliexpress-customs-clearance-in-tanzania-appliance-import-guide",
+      "scope": {
+        "country": "tz",
+        "category": "appliances"
+      },
+      "published_at": "2026-07-25T11:14:48.120403+00:00"
+    },
+    {
+      "slug": "aliexpress-import-tax-in-rwanda-what-accessories-buyers-pay",
+      "title": "Aliexpress Import Tax in Rwanda: What Accessories Buyers Pay",
+      "url": "https://dutypricing.com/en/blog/aliexpress-import-tax-in-rwanda-what-accessories-buyers-pay",
+      "scope": {
+        "country": "rw",
+        "category": "accessories"
+      },
+      "published_at": "2026-07-25T11:04:42.135229+00:00"
+    },
+    {
+      "slug": "do-you-pay-import-tax-on-aliexpress-orders-to-kenya",
+      "title": "Do You Pay Import Tax on AliExpress Orders to Kenya",
+      "url": "https://dutypricing.com/en/blog/do-you-pay-import-tax-on-aliexpress-orders-to-kenya",
+      "scope": {
+        "country": "ke",
+        "category": "accessories"
+      },
+      "published_at": "2026-07-25T10:39:33.891597+00:00"
+    },
+    {
+      "slug": "how-much-is-import-tax-in-south-africa",
+      "title": "How Much Is Import Tax in South Africa?",
+      "url": "https://dutypricing.com/en/blog/how-much-is-import-tax-in-south-africa",
+      "scope": {
+        "country": "za",
+        "category": "appliances"
+      },
+      "published_at": "2026-07-05T17:23:55.512942+00:00"
+    },
+    {
+      "slug": "how-to-calculate-customs-vat-in-south-africa",
+      "title": "How to Calculate Customs VAT on Electronics in South Africa",
+      "url": "https://dutypricing.com/en/blog/how-to-calculate-customs-vat-in-south-africa",
+      "scope": {
+        "country": "za",
+        "category": "phones-computers"
+      },
+      "published_at": "2026-07-05T17:12:45.678329+00:00"
+    },
+    {
+      "slug": "aliexpress-custom-duties-in-nigeria-solar-import-taxes-2026",
+      "title": "AliExpress Custom Duties In Nigeria — Solar Import Taxes 2026",
+      "url": "https://dutypricing.com/en/blog/aliexpress-custom-duties-in-nigeria-solar-import-taxes-2026",
+      "scope": {
+        "country": "ng",
+        "category": "solar-energy"
+      },
+      "published_at": "2026-06-30T12:25:53.283774+00:00"
+    },
+    {
+      "slug": "how-to-calculate-import-duty-on-electronics-in-kenya",
+      "title": "How to Calculate Import Duty on Electronics in Kenya",
+      "url": "https://dutypricing.com/en/blog/how-to-calculate-import-duty-on-electronics-in-kenya",
+      "scope": {
+        "country": "ke",
+        "category": "electronics"
+      },
+      "published_at": "2026-06-30T10:50:19.749207+00:00"
+    },
+    {
+      "slug": "aliexpress-clothing-import-duty-in-nigeria-2026-rates-costs",
+      "title": "AliExpress Clothing Import Duty in Nigeria: 2026 Rates & Costs",
+      "url": "https://dutypricing.com/en/blog/aliexpress-clothing-import-duty-in-nigeria-2026-rates-costs",
+      "scope": {
+        "country": "ng",
+        "category": "clothing"
+      },
+      "published_at": "2026-06-28T01:43:43.772828+00:00"
+    }
+  ]
+}

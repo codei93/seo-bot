@@ -1,6 +1,6 @@
 """Prompt templates for the blog-writing agent.
 
-The niche ("only the countries in Supabase × import-tax topics") is enforced
+The niche ("only the countries in the site's facts file × import-tax topics") is enforced
 here in the prompt, not by the search engine: the system prompt hard-codes the
 allowed country list and topic scope, and the user prompt injects the target
 country's real `tax_rates` figures so the model quotes authoritative numbers

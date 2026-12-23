@@ -33,8 +33,6 @@ secondary keyword of a past post — the target is rejected with no cluster, no
 research, no model call, and nothing sent. A keyword is recorded as used only
 once the site confirms the post was saved, so a rejected, failed, or dry-run
 attempt never blocks a later retry.
-
-Refresh a site's facts with ``python -m app.export_data --site <id>``.
 """
 
 from __future__ import annotations

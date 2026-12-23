@@ -56,7 +56,6 @@ def load_config(path: Path) -> dict:
         "links": raw.get("links") or {},
         "vocab": raw.get("vocab") or {},
         "api_url": api.get("url", ""),
-        "data_source": raw.get("data_source", ""),
     }
 
 

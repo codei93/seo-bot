@@ -66,8 +66,6 @@ class Config:
     """
 
     db_url: str              # the bot's own database (app/store.py) — e.g. mysql+pymysql://...
-    supabase_url: str
-    supabase_service_key: str
     openclaw_url: str
     openclaw_token: str
     openclaw_model: str
@@ -106,8 +104,6 @@ class Config:
 
         return Config(
             db_url=os.getenv("DATABASE_URL", "").strip(),
-            supabase_url=os.getenv("SUPABASE_URL", "").strip(),
-            supabase_service_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip(),
             openclaw_url=openclaw_url,
             openclaw_token=openclaw_token,
             openclaw_model=openclaw_model,
@@ -123,7 +119,7 @@ class Config:
         """Raise a clear error if any named field is empty.
 
         Lets each module declare exactly which settings it depends on, e.g.
-        `cfg.require("supabase_url", "supabase_service_key")` before a DB call.
+        `cfg.require("db_url")` before using the bot database.
         """
         missing = [f for f in fields if not getattr(self, f)]
         if missing:

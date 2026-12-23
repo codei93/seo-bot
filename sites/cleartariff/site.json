@@ -21,7 +21,6 @@
     }
   },
   "api": { "url": "https://cleartariff.com/api/posts" },
-  "data_source": "",
   "vocab": {
     "rate_noun": "tariff rates",
     "charge_names": ["duty", "MPF", "HMF"],

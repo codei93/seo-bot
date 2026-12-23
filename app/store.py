@@ -48,7 +48,6 @@ sites = sa.Table(
     sa.Column("api_url", sa.String(500)),
     sa.Column("api_token", sa.String(500), nullable=False, server_default=sa.text("''")),
     sa.Column("about_file_path", sa.String(1000)),   # path or URL to this site's facts file
-    sa.Column("data_source", sa.String(100)),         # exporter name, or "" if maintained by hand
 )
 
 site_references = sa.Table(

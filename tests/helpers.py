@@ -56,7 +56,6 @@ def make_site(**overrides) -> Site:
         pages={"country": PageLink(path="/{key}", anchor="{name} import duty calculator")},
         api_url="https://dutypricing.test/api/blog-posts",
         api_token="tok-123",
-        data_source="",
         vocab=Vocab(),
         about_file_path="",
         reference_paths=fixture_ref_locations(),
@@ -150,7 +149,6 @@ def seeded_engine(*, about_file_path: str = "", references: bool = True):
         api_url=site.api_url,
         api_token=site.api_token,
         about_file_path=about_file_path,
-        data_source=site.data_source,
     )
     if references:
         for kind, path in fixture_ref_locations().items():
