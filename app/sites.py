@@ -10,12 +10,10 @@ or an http(s) URL — `app/remote_file.py` is the one place that distinction is
 resolved; a site's ``Site`` object just carries the location string.
 
 The pipeline never hardcodes a brand: it receives a `Site` and reads the name,
-intro, call-to-action, link layout, cover-image fallbacks, API endpoint, and
-reference/data locations from it. Secrets stay out of the database — the API
-token comes from the environment (``<SLUG>_API_TOKEN``, e.g.
-``DUTYPRICING_API_TOKEN``), and the endpoint URL can be overridden the same
-way (``<SLUG>_API_URL``) for local testing — unchanged from the file-based
-design.
+intro, call-to-action, link layout, cover-image fallbacks, API endpoint (and
+its bearer token), and reference/data locations from it. The API token lives
+on the site's row (``sites.api_token``); the endpoint URL can still be
+overridden via the environment (``<SLUG>_API_URL``) for local testing.
 """
 
 from __future__ import annotations
@@ -110,6 +108,7 @@ class Site:
     post_path: str           # must contain {slug}
     pages: Mapping[str, PageLink]
     api_url: str             # may be empty when supplied through <SLUG>_API_URL
+    api_token: str           # bearer token for the site's API (sites.api_token)
     data_source: str         # exporter name, or "" when the facts file is maintained by hand
     vocab: "Vocab"
     about_file_path: str                # path or URL to this site's facts file (app/facts.py)
@@ -132,7 +131,7 @@ class Site:
         url = f"{self.base_url}{page.path.format(key=key, name=name)}"
         return url, page.anchor.format(key=key, name=name)
 
-    # ── API endpoint (secrets come from the environment) ─────────────────────
+    # ── API endpoint (token comes from the site row) ─────────────────────────
 
     @property
     def env_prefix(self) -> str:
@@ -143,16 +142,13 @@ class Site:
         override = os.getenv(f"{self.env_prefix}_API_URL", "").strip().rstrip("/")
         return override or self.api_url
 
-    def api_token(self) -> str:
-        return os.getenv(f"{self.env_prefix}_API_TOKEN", "").strip()
-
     def api_problem(self) -> str | None:
         """Why the bot cannot publish to this site yet, or None when it can."""
         missing: list[str] = []
         if not self.resolved_api_url():
             missing.append(f'"api_url" on the {self.name} site row (or {self.env_prefix}_API_URL)')
-        if not self.api_token():
-            missing.append(f"{self.env_prefix}_API_TOKEN")
+        if not self.api_token:
+            missing.append(f'"api_token" on the {self.name} site row')
         if not missing:
             return None
         return f"{self.name} API is not configured. Set " + " and ".join(missing) + "."
@@ -243,6 +239,7 @@ def _parse_site(row: Mapping, reference_paths: Mapping[str, str]) -> Site:
         post_path=post_path,
         pages=pages,
         api_url=_text(row, "api_url").rstrip("/"),
+        api_token=_text(row, "api_token"),
         data_source=_text(row, "data_source"),
         vocab=_parse_vocab(row.get("vocab"), site_id),
         about_file_path=_text(row, "about_file_path"),

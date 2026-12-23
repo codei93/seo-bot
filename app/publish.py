@@ -217,7 +217,7 @@ def _send(site: Site, payload: dict, key: str, *, retries: int, backoff: float) 
         return PublishResult(slug, "failed", problem)
 
     headers = {
-        "Authorization": f"Bearer {site.api_token()}",
+        "Authorization": f"Bearer {site.api_token}",
         "Content-Type": "application/json",
         "Idempotency-Key": key,
     }
@@ -240,7 +240,7 @@ def _send(site: Site, payload: dict, key: str, *, retries: int, backoff: float) 
             if status in (401, 403):
                 return PublishResult(
                     slug, "failed",
-                    f"auth rejected (HTTP {status}); check {site.env_prefix}_API_TOKEN",
+                    f"auth rejected (HTTP {status}); check api_token on the {site.name} site row",
                 )
             if status == 429 or status >= 500:
                 last = f"HTTP {status}"

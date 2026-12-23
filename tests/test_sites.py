@@ -22,7 +22,7 @@ def _seed(engine, slug="acme", **overrides):
         name="Acme", author="Acme", base_url="https://acme.example/",
         intro="You write for Acme.", topic_scope="Only about anvils.",
         cta=None, image_fallbacks=None, links=None, vocab=None,
-        api_url=None, about_file_path=None, data_source=None,
+        api_url=None, api_token="", about_file_path=None, data_source=None,
     )
     fields.update(overrides)
     store.upsert_site(engine, slug, **fields)
@@ -60,6 +60,7 @@ def test_full_site_fields_are_read():
             "pages": {"country": {"path": "/c/{key}", "anchor": "{name} guide"}},
         },
         api_url="https://acme.example/api/posts/",
+        api_token=" secret ",
         about_file_path="/data/acme.json",
         data_source="acme-source",
     )
@@ -70,6 +71,7 @@ def test_full_site_fields_are_read():
     assert site.page_link("country", "ke", "Kenya") == ("https://acme.example/c/ke", "Kenya guide")
     assert site.page_link("category", "x", "X") is None
     assert site.api_url == "https://acme.example/api/posts"
+    assert site.api_token == "secret"
     assert site.data_source == "acme-source"
     assert site.about_file_path == "/data/acme.json"
 
@@ -174,38 +176,40 @@ def test_resolve_with_no_sites_explains():
         resolve_site(engine, None)
 
 
-# ── API settings come from the environment ───────────────────────────────────
+# ── API settings (token from DB, URL overridable from env) ──────────────────
 
 
-def test_api_token_and_url_override_come_from_env(monkeypatch):
+def test_api_token_comes_from_db_and_url_can_be_overridden(monkeypatch):
     engine = _engine()
-    _seed(engine, "my-site", api_url="https://acme.example/api")
+    _seed(engine, "my-site", api_url="https://acme.example/api", api_token=" secret ")
     site = load_site(engine, "my-site")
     assert site.env_prefix == "MY_SITE"
 
     monkeypatch.delenv("MY_SITE_API_URL", raising=False)
-    monkeypatch.delenv("MY_SITE_API_TOKEN", raising=False)
+    monkeypatch.setenv("MY_SITE_API_TOKEN", "env-token-must-be-ignored")
     assert site.resolved_api_url() == "https://acme.example/api"
-    assert site.api_token() == ""
-    assert "MY_SITE_API_TOKEN" in site.api_problem()
-
-    monkeypatch.setenv("MY_SITE_API_URL", "http://localhost:3000/api/")
-    monkeypatch.setenv("MY_SITE_API_TOKEN", " secret ")
-    assert site.resolved_api_url() == "http://localhost:3000/api"
-    assert site.api_token() == "secret"
+    assert site.api_token == "secret"
     assert site.api_problem() is None
     site.require_api()  # does not raise
+
+    monkeypatch.setenv("MY_SITE_API_URL", "http://localhost:3000/api/")
+    assert site.resolved_api_url() == "http://localhost:3000/api"
+
+    _seed(engine, "my-site", api_url="https://acme.example/api", api_token="")
+    empty = load_site(engine, "my-site")
+    assert empty.api_token == ""
+    assert '"api_token"' in empty.api_problem()
 
 
 def test_missing_url_and_token_are_both_reported(monkeypatch):
     engine = _engine()
-    _seed(engine)  # no api_url
+    _seed(engine)  # no api_url, empty token
     site = load_site(engine, "acme")
     monkeypatch.delenv("ACME_API_URL", raising=False)
-    monkeypatch.delenv("ACME_API_TOKEN", raising=False)
+    monkeypatch.setenv("ACME_API_TOKEN", "env-token-must-be-ignored")
     with pytest.raises(SiteError) as exc:
         site.require_api()
-    assert "api_url" in str(exc.value) and "ACME_API_TOKEN" in str(exc.value)
+    assert "api_url" in str(exc.value) and "api_token" in str(exc.value)
 
 
 # ── Vocab (per-site terminology) ─────────────────────────────────────────────

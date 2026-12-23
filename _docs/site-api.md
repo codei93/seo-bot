@@ -8,7 +8,7 @@ payload and sends it; this doc is the contract a new site's endpoint must meet.
 
 ```
 POST <the site's api_url database column, or the SLUG_API_URL override>
-Authorization: Bearer <SLUG_API_TOKEN>
+Authorization: Bearer <the site row's api_token>
 Content-Type: application/json
 Idempotency-Key: <stable per keyword+site — safe to use for dedup>
 
@@ -30,8 +30,10 @@ Idempotency-Key: <stable per keyword+site — safe to use for dedup>
 }
 ```
 
-`<SLUG>` is the site's slug, upper-cased with non-alphanumerics turned to `_`
-(`dutypricing` → `DUTYPRICING`, `my-site` → `MY_SITE`).
+The bearer token is configured per site in the bot's own database as
+`sites.api_token` (never in `.env`). `<SLUG>` in the endpoint override
+`<SLUG>_API_URL` is the site's slug, upper-cased with non-alphanumerics turned
+to `_` (`dutypricing` → `DUTYPRICING`, `my-site` → `MY_SITE`).
 
 Notes:
 

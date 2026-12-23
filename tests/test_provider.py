@@ -362,7 +362,6 @@ class _Resp:
 @pytest.fixture
 def api(monkeypatch):
     """A fake site endpoint: records every POST and answers 201."""
-    monkeypatch.setenv("DUTYPRICING_API_TOKEN", "tok")
     monkeypatch.delenv("DUTYPRICING_API_URL", raising=False)
     sent: list[dict] = []
 

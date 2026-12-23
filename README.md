@@ -29,15 +29,14 @@ points at:
 
 | Piece | What it is | Docs |
 | --- | --- | --- |
-| a `sites` row | Everything about the site's voice and shape: brand name, the writer's intro, topic scope, link patterns, cover-image fallbacks, API URL, and its own terminology for rates/charges/the worked-example formula (`vocab` — see `app/sites.py`'s `Vocab`). Secrets are **not** here. Points at the two files below by path or URL. | `app/sites.py` |
+| a `sites` row | Everything about the site's voice and shape: brand name, the writer's intro, topic scope, link patterns, cover-image fallbacks, API URL and its bearer token (`api_token`), and its own terminology for rates/charges/the worked-example formula (`vocab` — see `app/sites.py`'s `Vocab`). Keep database dumps/access private because the token lives on this row. Points at the two files below by path or URL. | `app/sites.py` |
 | its facts file (`about_file_path`) | The one uniform way every site gives the bot its facts. Anything not in here is not a fact the bot may state. A local path or an http(s) URL — manually prepared/uploaded, or exported (see DutyPricing below). | [`_docs/site-data.md`](_docs/site-data.md) |
 | `site_references` rows | One row per voice/sources/stories/opinions/humour/stats file, each pointing at a manually prepared `.md` (path or URL). | `app/generation/references.py` |
 | API endpoint | The one thing a site must build: accept a post, save it as a draft. | [`_docs/site-api.md`](_docs/site-api.md) |
 | the `keywords` table | The site's keyword ledger — checked **before anything else** for every run. Not something you write by hand; the bot inserts into it after each confirmed publish. | `app/ledger.py` |
 
-The API token comes from the environment as `<SLUG>_API_TOKEN` (for
-DutyPricing: `DUTYPRICING_API_TOKEN`); `<SLUG>_API_URL` overrides the endpoint
-for local testing.
+The API token is stored on the site's own row as `sites.api_token`;
+`<SLUG>_API_URL` still overrides the endpoint for local testing.
 
 ### DutyPricing's three scope axes
 
@@ -310,7 +309,6 @@ Fill `.env`:
 | `OPENCLAW_GATEWAY_URL` | host:port from `openclaw gateway` (e.g. `http://127.0.0.1:18789`) |
 | `OPENCLAW_GATEWAY_TOKEN` | the `gateway.auth.token` you set in step 3 |
 | `UNSPLASH_ACCESS_KEY` | https://unsplash.com/developers → your app → Access Key |
-| `DUTYPRICING_API_TOKEN` | the bearer token DutyPricing's endpoint expects (see [`_docs/site-api.md`](_docs/site-api.md)); `<SLUG>_API_TOKEN` for any other site |
 
 ---
 
@@ -327,7 +325,7 @@ Three tables:
 
 | Table | Holds | Written by |
 | --- | --- | --- |
-| `sites` | One row per site — the same fields `site.json` used to hold (name, intro, links, vocab, api_url, `about_file_path`, `data_source`). | An operator / `app/seed_site.py` / a future admin panel |
+| `sites` | One row per site — the same fields `site.json` used to hold (name, intro, links, vocab, api_url, `api_token`, `about_file_path`, `data_source`). | An operator / `app/seed_site.py` / a future admin panel |
 | `site_references` | One row per (site, reference kind) — `file_path` is a local path or an http(s) URL. | Same as above |
 | `keywords` | Every keyword ever used per site, linked to its post by a real foreign key. | The bot itself, via `app/ledger.py` |
 
@@ -432,7 +430,8 @@ already been covered for a site.
    ([format](_docs/site-data.md)), or via an exporter for one with a database
    — and point `about_file_path` at it (local path or URL).
 3. Build the site's API endpoint ([spec](_docs/site-api.md)) and set
-   `<SLUG>_API_TOKEN` in `.env`.
+   `api_token` on the site's row (e.g. `seed_site --api-token`, direct SQL, or
+   an admin panel).
 4. Check it end to end without sending anything:
    `python3 main.py --site <slug> --dry-run --keyword "..." --country ...`
 

@@ -44,6 +44,7 @@ def _seed_cleartariff(engine):
         engine, CLEARTARIFF_DIR / "site.json",
         references_dir=CLEARTARIFF_DIR / "references",
         about_file_path=str((CLEARTARIFF_DIR / "data.json").resolve()),
+        api_token="test-token",
     )
 
 
@@ -187,7 +188,6 @@ def real_cleartariff_run(tmp_path, monkeypatch):
     engine = store.make_engine(db_url)
     store.ensure_schema(engine)
     _seed_cleartariff(engine)
-    monkeypatch.setenv("CLEARTARIFF_API_TOKEN", "test-token")
     monkeypatch.delenv("CLEARTARIFF_API_URL", raising=False)
 
     rec = {"prompts": [], "posts": [], "llm_calls": 0}

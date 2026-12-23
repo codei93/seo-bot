@@ -39,9 +39,11 @@ def test_upsert_site_round_trips_json_columns():
         image_fallbacks=["a", "b"],
         links={"blog": {"path": "/blog", "anchor": "blog"}},
         vocab={"rate_noun": "fee schedule"},
-        api_url="https://acme.test/api", about_file_path="/data/x.json", data_source="",
+        api_url="https://acme.test/api", api_token="tok-abc",
+        about_file_path="/data/x.json", data_source="",
     )
     row = store.get_site_row(engine, "acme")
+    assert row["api_token"] == "tok-abc"
     assert row["image_fallbacks"] == ["a", "b"]
     assert row["links"] == {"blog": {"path": "/blog", "anchor": "blog"}}
     assert row["vocab"] == {"rate_noun": "fee schedule"}
@@ -57,6 +59,33 @@ def test_upsert_site_updates_in_place_not_a_duplicate():
                       api_url="", about_file_path="", data_source="")
     assert store.list_site_slugs(engine) == ["acme"]
     assert store.get_site_row(engine, "acme")["name"] == "Acme Renamed"
+
+
+def test_ensure_schema_adds_api_token_to_an_existing_sites_table():
+    """Pre-token databases gain the column on next use, with empty tokens."""
+    engine = store.make_engine("sqlite:///:memory:")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            CREATE TABLE sites (
+                slug VARCHAR(100) PRIMARY KEY,
+                name VARCHAR(255) NOT NULL, author VARCHAR(255) NOT NULL,
+                base_url VARCHAR(500) NOT NULL, intro TEXT NOT NULL,
+                topic_scope TEXT NOT NULL, cta VARCHAR(255),
+                image_fallbacks JSON, links JSON, vocab JSON,
+                api_url VARCHAR(500), about_file_path VARCHAR(1000),
+                data_source VARCHAR(100)
+            )
+        """)
+        conn.exec_driver_sql("""
+            INSERT INTO sites (slug, name, author, base_url, intro, topic_scope)
+            VALUES ('acme', 'Acme', 'A', 'https://acme.test', 'i', 't')
+        """)
+
+    store.ensure_schema(engine)
+
+    columns = {c["name"] for c in sa.inspect(engine).get_columns("sites")}
+    assert "api_token" in columns
+    assert store.get_site_row(engine, "acme")["api_token"] == ""
 
 
 def test_get_reference_paths_empty_when_none_set():

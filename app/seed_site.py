@@ -76,11 +76,18 @@ def seed(
     *,
     references_dir: Path | None = None,
     about_file_path: str = "",
+    api_token: str | None = None,
 ) -> str:
-    """Upsert one site's rows from file-based config. Returns its slug."""
+    """Upsert one site's rows from file-based config. Returns its slug.
+
+    *api_token* is deliberately not read from ``site.json`` (secrets do not
+    belong in a committed file). Pass it here or set ``sites.api_token``
+    directly; omitting it leaves an existing token untouched.
+    """
     fields = load_config(config_path)
     slug = fields.pop("slug")
-    store.upsert_site(engine, slug, about_file_path=about_file_path, **fields)
+    extra = {} if api_token is None else {"api_token": api_token.strip()}
+    store.upsert_site(engine, slug, about_file_path=about_file_path, **fields, **extra)
     if references_dir is not None:
         for kind, path in find_references(references_dir).items():
             store.set_reference(engine, slug, kind, path)
@@ -98,6 +105,10 @@ def main(argv: list[str] | None = None) -> int:
         "--about-file-path", default="",
         help="Path or URL to this site's facts file (sets about_file_path).",
     )
+    parser.add_argument(
+        "--api-token", default=None,
+        help="Bearer token for this site's API (sets sites.api_token; omit to keep the existing value).",
+    )
     args = parser.parse_args(argv)
 
     cfg = Config.load()
@@ -109,7 +120,12 @@ def main(argv: list[str] | None = None) -> int:
 
     engine = store.make_engine(cfg.db_url)
     store.ensure_schema(engine)
-    slug = seed(engine, args.config, references_dir=args.references_dir, about_file_path=args.about_file_path)
+    slug = seed(
+        engine, args.config,
+        references_dir=args.references_dir,
+        about_file_path=args.about_file_path,
+        api_token=args.api_token,
+    )
     print(f"Seeded site {slug!r}.")
     return 0
 

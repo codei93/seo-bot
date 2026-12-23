@@ -42,7 +42,6 @@ class _Resp:
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
-    monkeypatch.setenv("DUTYPRICING_API_TOKEN", "tok-123")
     monkeypatch.delenv("DUTYPRICING_API_URL", raising=False)
     monkeypatch.setattr(publish_mod.time, "sleep", lambda s: None)
 
@@ -105,9 +104,12 @@ def test_dry_run_sends_nothing(monkeypatch):
 
 
 def test_dry_run_needs_no_credentials(monkeypatch):
-    monkeypatch.delenv("DUTYPRICING_API_TOKEN")
     calls = _script(monkeypatch, [])
-    assert _publish(dry_run=True).status == "created"
+    result = publish_draft(
+        make_site(api_token=""), _DRAFT, _KE, _CATS, "https://img",
+        keyword="kenya electronics duty", dry_run=True,
+    )
+    assert result.status == "created"
     assert calls == []
 
 
@@ -128,11 +130,11 @@ def test_409_is_a_skip_not_an_error(monkeypatch):
 
 
 @pytest.mark.parametrize("status", [401, 403])
-def test_auth_failure_names_the_env_var_and_does_not_retry(monkeypatch, status):
+def test_auth_failure_names_the_site_row_and_does_not_retry(monkeypatch, status):
     calls = _script(monkeypatch, [_Resp(status)])
     result = _publish()
     assert result.status == "failed"
-    assert "DUTYPRICING_API_TOKEN" in result.detail
+    assert "api_token" in result.detail and "DutyPricing" in result.detail
     assert len(calls) == 1
 
 
@@ -178,11 +180,14 @@ def test_backoff_doubles(monkeypatch):
 # ── Configuration problems fail before any request ───────────────────────────
 
 
-def test_missing_token_fails_cleanly_without_a_request(monkeypatch):
-    monkeypatch.delenv("DUTYPRICING_API_TOKEN")
+def test_missing_token_fails_cleanly_and_ignores_legacy_env(monkeypatch):
+    monkeypatch.setenv("DUTYPRICING_API_TOKEN", "env-token-must-be-ignored")
     calls = _script(monkeypatch, [])
-    result = _publish()
-    assert result.status == "failed" and "DUTYPRICING_API_TOKEN" in result.detail
+    result = publish_draft(
+        make_site(api_token=""), _DRAFT, _KE, _CATS, "https://img",
+        keyword="kenya electronics duty",
+    )
+    assert result.status == "failed" and "api_token" in result.detail
     assert calls == []
 
 

@@ -80,13 +80,13 @@ def run(tmp_path, monkeypatch):
         links={"pages": {"country": {"path": "/c/{key}", "anchor": "{name} anvils"}}},
         vocab={},
         api_url="https://acme.test/api/posts",
+        api_token="acme-token",
         about_file_path=str(data_path),
         data_source="",
     )
     for kind, path in fixture_ref_locations().items():
         store.set_reference(engine, "acme", kind, path)
 
-    monkeypatch.setenv("ACME_API_TOKEN", "acme-token")
     monkeypatch.delenv("ACME_API_URL", raising=False)
 
     rec = {"prompts": [], "posts": [], "llm_calls": 0, "engine": engine, "data_path": data_path}
@@ -142,17 +142,18 @@ def test_the_prompt_speaks_for_the_site_not_for_dutypricing(run):
     assert "https://dutypricing.com" not in prompt
 
 
-def test_dry_run_sends_nothing_and_needs_no_token(run, monkeypatch):
-    monkeypatch.delenv("ACME_API_TOKEN")
+def test_dry_run_sends_nothing_and_needs_no_token(run):
+    store.upsert_site(run["engine"], "acme", api_token="")
     assert main_mod.main([*_ARGS, "--dry-run"]) == 0
     assert run["posts"] == []
     assert run["llm_calls"] > 0
 
 
 def test_missing_token_fails_before_any_model_call(run, monkeypatch, capsys):
-    monkeypatch.delenv("ACME_API_TOKEN")
+    store.upsert_site(run["engine"], "acme", api_token="")
+    monkeypatch.setenv("ACME_API_TOKEN", "env-token-must-be-ignored")
     assert main_mod.main(_ARGS) == 1
-    assert "ACME_API_TOKEN" in capsys.readouterr().out
+    assert "api_token" in capsys.readouterr().out
     assert run["llm_calls"] == 0 and run["posts"] == []
 
 

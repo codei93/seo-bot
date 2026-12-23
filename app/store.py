@@ -4,8 +4,8 @@ Three tables, defined once here with plain SQLAlchemy Core (no ORM — this is
 three small tables, an ORM is more machinery than the job needs):
 
 - ``sites``           one row per site: identity, voice, link layout, API
-                       endpoint, and where its facts file lives
-                       (``about_file_path``) — the same shape ``site.json``
+                       endpoint (and its bearer token), and where its facts file
+                       lives (``about_file_path``) — the same shape ``site.json``
                        used to hold as a file.
 - ``site_references``  one row per (site, reference kind): where that
                        site's voice/sources/stories/... file lives.
@@ -46,6 +46,7 @@ sites = sa.Table(
     sa.Column("links", sa.JSON),                # {home_anchor, blog, post_path, pages}
     sa.Column("vocab", sa.JSON),                # see app.sites.Vocab
     sa.Column("api_url", sa.String(500)),
+    sa.Column("api_token", sa.String(500), nullable=False, server_default=sa.text("''")),
     sa.Column("about_file_path", sa.String(1000)),   # path or URL to this site's facts file
     sa.Column("data_source", sa.String(100)),         # exporter name, or "" if maintained by hand
 )
@@ -100,8 +101,14 @@ def make_engine(db_url: str) -> Engine:
 
 
 def ensure_schema(engine: Engine) -> None:
-    """Create any of the three tables that don't exist yet. Safe to call every run."""
+    """Create missing tables and add newer columns to existing ones. Safe to call every run."""
     metadata.create_all(engine)
+    columns = {col["name"] for col in sa.inspect(engine).get_columns("sites")}
+    if "api_token" not in columns:
+        with engine.begin() as conn:
+            conn.execute(sa.text(
+                "ALTER TABLE sites ADD COLUMN api_token VARCHAR(500) NOT NULL DEFAULT ''"
+            ))
 
 
 # ── Sites (read, + a small write API for seeding/admin use) ─────────────────

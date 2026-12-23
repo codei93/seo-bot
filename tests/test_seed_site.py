@@ -89,6 +89,28 @@ def test_seed_sets_about_file_path(tmp_path):
     assert load_site(engine, "acme").about_file_path == "/data/acme.json"
 
 
+def test_seed_sets_api_token_and_omitting_it_preserves_the_token(tmp_path):
+    engine = _engine()
+    path = _write_config(tmp_path)
+    seed_site.seed(engine, path, api_token=" s3cret ")
+    assert load_site(engine, "acme").api_token == "s3cret"
+
+    _write_config(tmp_path, name="Acme Renamed")
+    seed_site.seed(engine, path)  # no api_token: must not wipe the stored one
+    site = load_site(engine, "acme")
+    assert site.name == "Acme Renamed"
+    assert site.api_token == "s3cret"
+
+
+def test_cli_main_sets_api_token(tmp_path, monkeypatch):
+    db_url = f"sqlite:///{tmp_path / 'bot.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    path = _write_config(tmp_path)
+    assert seed_site.main(["--config", str(path), "--api-token", "cli-token"]) == 0
+    engine = store.make_engine(db_url)
+    assert load_site(engine, "acme").api_token == "cli-token"
+
+
 def test_seed_carries_vocab_through(tmp_path):
     engine = _engine()
     path = _write_config(tmp_path, vocab={"rate_noun": "fee schedule"})
