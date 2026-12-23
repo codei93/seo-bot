@@ -63,7 +63,7 @@ Its worked example uses clearly-labelled hypothetical rates.
 
 ### A second site, onboarded with zero code changes
 
-`sites/cleartariff/` is a real second site (not a test fixture) proving the
+`uploads/cleartariff/` is a real second site (not a test fixture) proving the
 above: a U.S. import-tariff estimator where `country` means *country of
 origin* rather than destination, charges that are `duty`/`MPF`/`HMF` — no VAT
 at all — a hand-maintained facts file (no exporter), and its own URL layout,
@@ -339,21 +339,25 @@ The bot creates the tables itself on first use (`store.ensure_schema`, a plain
 migration step. It has full read/write rights on all three tables; there's no
 reduced-permission mode, since it's the bot's own database.
 
-**Seeding a site from files:** `sites/dutypricing/{site.json,references/}` are
+**Seeding a site from files:** `uploads/dutypricing/{site.json,references/}` are
 kept in this repo as a version-controlled, reviewable source for DutyPricing's
 own config (not read by the bot directly anymore). Load them into the database
 with:
 
 ```bash
-python3 -m app.seed_site --config sites/dutypricing/site.json \
-    --references-dir sites/dutypricing/references \
-    --about-file-path sites/dutypricing/data.json
+python3 -m app.seed_site --config uploads/dutypricing/site.json \
+    --references-dir uploads/dutypricing/references \
+    --about-file-path uploads/dutypricing/data.json
 ```
 
 Re-running it after an edit updates the existing row rather than duplicating
-it. An admin panel (or hand-written SQL) can populate `sites` and
-`site_references` directly instead — `seed_site.py` is a convenience, not the
-only way in.
+it. Because the database stores those file locations, re-run `seed_site` with
+the new paths (or update `sites.about_file_path` and
+`site_references.file_path` directly) after renaming or moving a site folder —
+for example from the old `sites` folder to `uploads` — so existing rows do not
+keep pointing at the old location. An admin panel (or hand-written SQL) can
+populate `sites` and `site_references` directly instead — `seed_site.py` is a
+convenience, not the only way in.
 
 ---
 
@@ -424,7 +428,7 @@ already been covered for a site.
 
 1. Add a `sites` row and its `site_references` rows — either with
    [`app/seed_site.py`](#the-bots-own-database) from a `site.json`-shaped file
-   plus a references folder (copy `sites/dutypricing/` as a starting point),
+   plus a references folder (copy `uploads/dutypricing/` as a starting point),
    or directly (an admin panel, hand-written SQL).
 2. Give it a facts file — by hand for a site without a database
    ([format](_docs/site-data.md)), or via an exporter for one with a database
@@ -522,7 +526,7 @@ network call:
 - `test_ledger.py` — the keyword ledger: conflict detection across primary and
   secondary keywords, cross-site isolation, the unique constraint catching a
   write race, and cascading deletes.
-- `test_second_site.py` — onboards the real `sites/cleartariff/` files (not a
+- `test_second_site.py` — onboards the real `uploads/cleartariff/` files (not a
   synthetic fixture) and runs the full pipeline against them: its own vocab,
   URL layout, and voice show up with zero DutyPricing leakage; two real sites
   coexist in one database with isolated keyword ledgers; the provider axis

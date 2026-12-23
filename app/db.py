@@ -2,7 +2,7 @@
 
 Used by exactly one thing: the DutyPricing exporter (`app/export_data.py`),
 which snapshots the live niche (countries, categories, providers, tax_rates and
-published posts) into `sites/dutypricing/data.json`. The bot's normal run never
+published posts) into `uploads/dutypricing/data.json`. The bot's normal run never
 touches Supabase — it reads that file and publishes through the site's API — so
 the service-role key is only needed on the machine that refreshes the export.
 

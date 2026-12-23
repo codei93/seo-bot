@@ -140,14 +140,14 @@ def test_cli_main_without_database_url_is_a_clear_error(tmp_path, monkeypatch, c
 
 
 def test_the_real_dutypricing_files_seed_cleanly():
-    """The committed sites/dutypricing/{site.json,references/} load without error."""
+    """The committed uploads/dutypricing/{site.json,references/} load without error."""
     from pathlib import Path
 
     engine = _engine()
     slug = seed_site.seed(
-        engine, Path("sites/dutypricing/site.json"),
-        references_dir=Path("sites/dutypricing/references"),
-        about_file_path="sites/dutypricing/data.json",
+        engine, Path("uploads/dutypricing/site.json"),
+        references_dir=Path("uploads/dutypricing/references"),
+        about_file_path="uploads/dutypricing/data.json",
     )
     site = load_site(engine, slug)
     assert site.name == "DutyPricing"
