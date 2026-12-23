@@ -25,7 +25,7 @@ config.py                  Loads .env once; Config + ProviderConfig dataclasses
 requirements.txt           Pinned-compatible Python dependencies
 .env.example               Documented environment variables (no secrets)
 README.md                  Operator/developer guide
-sites/<slug>/              Version-controlled seed profile, references, facts
+uploads/<slug>/              Version-controlled seed profile, references, facts
 app/
   models.py                Shared dataclasses: Country, Category, Provider,
                            TaxRate, ArticleContext, Draft, ResearchResult,
@@ -108,8 +108,8 @@ site API confirms a new post.
   voice, banned words, sources/allow-list, stories, opinions, humour, and stats.
   `app/generation/references.py` distils rules into prompts instead of injecting
   whole files.
-- **Version-controlled seed files:** `sites/<slug>/site.json`,
-  `sites/<slug>/references/`, and `sites/<slug>/data.json` are seed/operator
+- **Version-controlled seed files:** `uploads/<slug>/site.json`,
+  `uploads/<slug>/references/`, and `uploads/<slug>/data.json` are seed/operator
   artifacts. `app.seed_site` copies profile + references into the database; the
   bot reads database rows at runtime.
 

@@ -1,13 +1,13 @@
 """Load a site's config from a JSON file + a references folder and write it
 into the ``sites``/``site_references`` tables.
 
-    python -m app.seed_site --config sites/dutypricing/site.json \\
-        --references-dir sites/dutypricing/references \\
-        --about-file-path sites/dutypricing/data.json
+    python -m app.seed_site --config uploads/dutypricing/site.json \\
+        --references-dir uploads/dutypricing/references \\
+        --about-file-path uploads/dutypricing/data.json
 
 The JSON file is the same shape the bot read directly before it moved to a
 database (``id``, ``name``, ``intro``, ``links``, ``vocab``, ``api.url``, ...);
-``sites/dutypricing/site.json`` and its ``references/*.md`` files are kept in
+``uploads/dutypricing/site.json`` and its ``references/*.md`` files are kept in
 this repo as exactly that — a version-controlled, reviewable source for
 DutyPricing's own config, re-seeded with this script rather than read directly
 at runtime. Re-running it for the same site updates the existing rows (an

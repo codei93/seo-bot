@@ -1,6 +1,6 @@
 """Step 6: a second, real site — not a synthetic test fixture.
 
-`sites/cleartariff/` is a genuine second site, onboarded the documented way
+`uploads/cleartariff/` is a genuine second site, onboarded the documented way
 (`app/seed_site.py` against its committed `site.json` + `references/`), in the
 same tax/duty niche as DutyPricing but a deliberately different shape: a U.S.
 import-tariff estimator where the "country" axis means *country of origin*
@@ -13,7 +13,7 @@ These tests seed the real committed files (not inline test dicts) and run the
 real pipeline against them, proving the architecture generalizes with zero
 code changes — only data.
 
-The rate figures in `sites/cleartariff/data.json` are illustrative and
+The rate figures in `uploads/cleartariff/data.json` are illustrative and
 hand-picked for this demo; they are not researched, current U.S. tariff rates
 and must not be treated as such.
 """
@@ -30,7 +30,7 @@ from app.facts import load_data
 from app.generation.references import refs_for
 from app.sites import SiteError, list_sites, load_site, resolve_site
 
-CLEARTARIFF_DIR = Path("sites/cleartariff")
+CLEARTARIFF_DIR = Path("uploads/cleartariff")
 
 
 def _engine():
@@ -50,8 +50,8 @@ def _seed_cleartariff(engine):
 
 def _seed_dutypricing(engine, about_file_path=""):
     return seed_site.seed(
-        engine, Path("sites/dutypricing/site.json"),
-        references_dir=Path("sites/dutypricing/references"),
+        engine, Path("uploads/dutypricing/site.json"),
+        references_dir=Path("uploads/dutypricing/references"),
         about_file_path=about_file_path,
     )
 
@@ -175,7 +175,7 @@ _DRAFT = {
 
 @pytest.fixture
 def real_cleartariff_run(tmp_path, monkeypatch):
-    """The actual committed sites/cleartariff/ files, seeded into a temp DB,
+    """The actual committed uploads/cleartariff/ files, seeded into a temp DB,
     with the model/cover/API mocked. main() creates its own engine per call,
     so (as in test_main_flow.py) a file-backed SQLite DB is used, not :memory:.
     """

@@ -74,7 +74,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "--site",
         default=None,
         metavar="ID",
-        help="Site to write for (a folder under sites/). "
+        help="Site to write for (a folder under uploads/). "
         "Optional while only one site is configured.",
     )
     p.add_argument(

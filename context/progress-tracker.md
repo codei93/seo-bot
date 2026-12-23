@@ -7,16 +7,15 @@ immediately know what is done, what is in progress, and what comes next.
 
 ## Current Status
 
-**Phase:** Agent context documentation, project skills, and legacy Supabase exporter removal
-**Branch:** `feat/app-context-files` (from `develop` at `313edab`)
-**Last completed:** Added `AGENTS.md`, adapted `context/` files, installed
-project-level agent skills, and removed the legacy Supabase exporter
-(`app/db.py`, `app/export_data.py`), `_docs/`, and the unused `data_source` site
-field while keeping API-only draft publishing; README now documents the
-optional agent tooling and tracked DutyPricing facts snapshot.
+**Phase:** Merged site asset folder rename (`sites` -> `uploads`)
+**Branch:** `develop`
+**Last completed:** Merged `feat/site-profiles-api-publish` into `develop`,
+renaming `sites/` to `uploads/` with updated references across README, CLI
+help/docstrings, tests, and context docs; preserved the tracked DutyPricing
+facts snapshot at `uploads/dutypricing/data.json` and updated the local
+database paths for existing site rows.
 
-**Next:** Merge `feat/app-context-files` into `develop`, then record new feature
-work in this tracker as it starts.
+**Next:** Record new feature work in this tracker as it starts.
 
 ---
 
@@ -31,10 +30,11 @@ work in this tracker as it starts.
 | Competitor research with real page reads and gap extraction | Done | `app/generation/research.py` |
 | Quality checks and bounded auto-fix loop | Done | `app/generation/quality.py`, `app/generation/writer.py` |
 | Database-backed sites, references, and keyword ledger | Done | `app/store.py`, `app/seed_site.py` |
-| Second real site (`cleartariff`) with zero shared-code changes | Done | `sites/cleartariff/`, `tests/test_second_site.py` |
+| Second real site (`cleartariff`) with zero shared-code changes | Done | `uploads/cleartariff/`, `tests/test_second_site.py` |
 | Site API tokens stored in `sites.api_token` | Done | `app/store.py`, `app/sites.py`, `app/publish.py`, `app/seed_site.py` |
 | Removed Supabase export path, `_docs/`, and `data_source` field | Done | `app/`, `tests/`, `README.md`, `context/` |
 | Project-level agent context and installed skills | Done | `AGENTS.md`, `context/`, `.agents/skills/`, `skills-lock.json`, `README.md` |
+| Site asset folder renamed from `sites` to `uploads` | Done | `uploads/`, `README.md`, `app/seed_site.py`, `main.py`, `tests/`, `context/` |
 
 ---
 
@@ -71,7 +71,7 @@ lint step.
 
 ## Known Notes
 
-- `sites/dutypricing/data.json` is a tracked generated snapshot of DutyPricing's
+- `uploads/dutypricing/data.json` is a tracked generated snapshot of DutyPricing's
   facts; refresh and commit it when rates change or new posts go live.
 - Project-level agent skills live in `.agents/skills/` and are locked in
   `skills-lock.json`; restore them with `npx skills install`. They are optional

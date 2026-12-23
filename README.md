@@ -63,7 +63,7 @@ Its worked example uses clearly-labelled hypothetical rates.
 
 ### A second site, onboarded with zero code changes
 
-`sites/cleartariff/` is a real second site (not a test fixture) proving the
+`uploads/cleartariff/` is a real second site (not a test fixture) proving the
 above: a U.S. import-tariff estimator where `country` means *country of
 origin* rather than destination, charges that are `duty`/`MPF`/`HMF` — no VAT
 at all — a hand-maintained facts file (no exporter), and its own URL layout,
@@ -357,24 +357,28 @@ The bot creates the tables itself on first use (`store.ensure_schema`, a plain
 migration step. It has full read/write rights on all three tables; there's no
 reduced-permission mode, since it's the bot's own database.
 
-**Seeding a site from files:** `sites/dutypricing/{site.json,references/}` and
-the generated facts snapshot `sites/dutypricing/data.json` are kept in this
+**Seeding a site from files:** `uploads/dutypricing/{site.json,references/}` and
+the generated facts snapshot `uploads/dutypricing/data.json` are kept in this
 repo as version-controlled, reviewable sources for DutyPricing's own config
 and facts (not read by the bot directly anymore). Load them into the database
 with:
 
 ```bash
-python3 -m app.seed_site --config sites/dutypricing/site.json \
-    --references-dir sites/dutypricing/references \
-    --about-file-path sites/dutypricing/data.json
+python3 -m app.seed_site --config uploads/dutypricing/site.json \
+    --references-dir uploads/dutypricing/references \
+    --about-file-path uploads/dutypricing/data.json
 ```
 
 Re-running it after an edit updates the existing row rather than duplicating
-it. An admin panel (or hand-written SQL) can populate `sites` and
-`site_references` directly instead — `seed_site.py` is a convenience, not the
-only way in.
+it. Because the database stores those file locations, re-run `seed_site` with
+the new paths (or update `sites.about_file_path` and
+`site_references.file_path` directly) after renaming or moving a site folder —
+for example from the old `sites` folder to `uploads` — so existing rows do not
+keep pointing at the old location. An admin panel (or hand-written SQL) can
+populate `sites` and `site_references` directly instead — `seed_site.py` is a
+convenience, not the only way in.
 
-The tracked `sites/dutypricing/data.json` snapshot should be refreshed from
+The tracked `uploads/dutypricing/data.json` snapshot should be refreshed from
 DutyPricing's external facts source and committed whenever rates change or new
 posts go live; the site's `about_file_path` points at that file.
 
@@ -447,7 +451,7 @@ already been covered for a site.
 
 1. Add a `sites` row and its `site_references` rows — either with
    [`app/seed_site.py`](#the-bots-own-database) from a `site.json`-shaped file
-   plus a references folder (use `sites/dutypricing/site.json` and
+   plus a references folder (use `uploads/dutypricing/site.json` and
    `references/` as a starting point, but provide the new site's own facts file
    rather than reusing DutyPricing's `data.json`), or directly (an admin panel,
    hand-written SQL).
@@ -462,7 +466,7 @@ already been covered for a site.
 ## DutyPricing setup
 
 DutyPricing's facts file is generated/maintained outside this bot. A tracked
-snapshot lives at `sites/dutypricing/data.json` and is pointed to by the site's
+snapshot lives at `uploads/dutypricing/data.json` and is pointed to by the site's
 `about_file_path`; refresh and commit it whenever rates change or new posts go
 live (the bot warns when the file is over 30 days old). DutyPricing's site must
 also expose the draft API endpoint described in `context/architecture.md`,
@@ -540,7 +544,7 @@ network call:
 - `test_ledger.py` — the keyword ledger: conflict detection across primary and
   secondary keywords, cross-site isolation, the unique constraint catching a
   write race, and cascading deletes.
-- `test_second_site.py` — onboards the real `sites/cleartariff/` files (not a
+- `test_second_site.py` — onboards the real `uploads/cleartariff/` files (not a
   synthetic fixture) and runs the full pipeline against them: its own vocab,
   URL layout, and voice show up with zero DutyPricing leakage; two real sites
   coexist in one database with isolated keyword ledgers; the provider axis

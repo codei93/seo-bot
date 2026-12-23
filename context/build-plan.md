@@ -29,7 +29,7 @@ There is no frontend phase. The `ui-*.md` files are not-applicable placeholders.
 | 5 | Competitor research: search + fetch top organic pages and extract a gap | Done | `app/generation/research.py` |
 | 6 | Post-write quality checks and bounded auto-fix loop | Done | `app/generation/quality.py`, `app/generation/writer.py` |
 | 7 | Database-backed sites, references, and keyword ledger (MySQL/SQLite) | Done | `app/store.py`, `app/sites.py`, `app/seed_site.py` |
-| 8 | Second real site (`cleartariff`) proving zero-code onboarding and isolation | Done | `sites/cleartariff/`, `tests/test_second_site.py` |
+| 8 | Second real site (`cleartariff`) proving zero-code onboarding and isolation | Done | `uploads/cleartariff/`, `tests/test_second_site.py` |
 | 9 | Site API bearer tokens stored on the site row | Done | `app/store.py`, `app/sites.py`, `app/publish.py`, `app/seed_site.py` |
 | 10 | Agent context system: `AGENTS.md` + adapted `context/` files | Complete on `feat/app-context-files` | `AGENTS.md`, `context/*.md` |
 | 11 | Removed legacy Supabase exporter, `_docs/`, and `data_source` field | Complete on `feat/app-context-files` | `app/`, `tests/`, `README.md`, `context/` |
@@ -54,12 +54,12 @@ There is no frontend phase. The `ui-*.md` files are not-applicable placeholders.
 ## Adding or Changing a Site
 
 1. Create/update the site row and `site_references` rows, typically by editing
-   `sites/<slug>/site.json` and its `references/` folder, then running:
+   `uploads/<slug>/site.json` and its `references/` folder, then running:
 
    ```bash
    .venv/bin/python -m app.seed_site \
-     --config sites/<slug>/site.json \
-     --references-dir sites/<slug>/references \
+     --config uploads/<slug>/site.json \
+     --references-dir uploads/<slug>/references \
      --about-file-path <path-or-url-to-facts-json> \
      --api-token <token>
    ```
