@@ -41,6 +41,20 @@ class FaqsShortfall(ValueError):
     """Raised when a draft parses cleanly but has fewer than the required FAQs."""
 
 
+class KeywordPlacementShortfall(ValueError):
+    """Raised when a draft breaks the hard keyword-placement contract.
+
+    The target keyword must appear naturally in the title, meta description,
+    Quick answer paragraph (``tldr``), and first heading. Carries every
+    plain-English problem so the caller can nudge the model with all exact
+    fixes at once instead of a generic parse retry.
+    """
+
+    def __init__(self, problems: list[str]):
+        self.problems = problems
+        super().__init__(" ".join(problems))
+
+
 class KeywordShortfall(ValueError):
     """Raised when a draft omits one or more REQUIRED secondary keywords.
 
@@ -120,12 +134,17 @@ def _to_draft(
     min_faqs: int = prompts.MIN_FAQS,
     required_keywords: tuple[str, ...] = (),
     category_required: bool = True,
+    keyword: str | None = None,
 ) -> Draft:
     """Validate the parsed object against the contract and coerce to a Draft.
 
     Raises ValueError on a missing/empty *hard* field (title, meta, content,
-    image_query, and `category` when *category_required*). `tldr` is derived if
-    absent; `keyword_cluster` falls back to `fallback_cluster`. FAQs are coerced
+    image_query, and `category` when *category_required*). When *keyword* is
+    given, the keyword must appear naturally in the title (as a distinct
+    editorial headline), meta description, Quick answer paragraph (``tldr``),
+    and first heading; any violation raises `KeywordPlacementShortfall` with
+    every problem so the caller can retry with the exact fixes. `tldr` is
+    derived if absent; `keyword_cluster` falls back to `fallback_cluster`. FAQs are coerced
     and, if fewer than `min_faqs` valid entries remain, a `FaqsShortfall` is
     raised so the caller can nudge for more before soft-degrading. When
     `allowed_urls` is given, links in the body whose URL isn't allowed are
@@ -145,15 +164,29 @@ def _to_draft(
     if missing:
         raise ValueError(f"Draft is missing required field(s): {', '.join(missing)}")
 
+    title = str(obj["title"]).strip()
+    meta_description = str(obj["meta_description"]).strip()
+
     content = str(obj["content"]).strip()
     if allowed_urls is not None:
         content, _ = links_mod.validate_links(content, allowed_urls)
 
+    tldr = str(obj.get("tldr", "")).strip() or _derive_tldr(content)
+
+    if keyword is not None:
+        placement_problems = keywords_mod.keyword_placement_problems(
+            title=title,
+            meta_description=meta_description,
+            tldr=tldr,
+            content=content,
+            keyword=keyword,
+        )
+        if placement_problems:
+            raise KeywordPlacementShortfall(placement_problems)
+
     faqs = _coerce_faqs(obj.get("faqs"))
     if len(faqs) < min_faqs:
         raise FaqsShortfall(f"Draft has {len(faqs)} valid FAQ(s); need at least {min_faqs}.")
-
-    tldr = str(obj.get("tldr", "")).strip() or _derive_tldr(content)
 
     missing_kw = keywords_mod.missing_keywords(content, tldr, faqs, required_keywords)
     if missing_kw:
@@ -162,8 +195,8 @@ def _to_draft(
     cluster = _coerce_cluster(obj.get("keyword_cluster"), fallback_cluster)
 
     return Draft(
-        title=str(obj["title"]).strip(),
-        meta_description=str(obj["meta_description"]).strip(),
+        title=title,
+        meta_description=meta_description,
         content=content,
         # "" on an all-category post; `publish` maps it to a null category_id.
         category=str(obj.get("category", "")).strip(),
@@ -195,7 +228,11 @@ def generate_draft(
     built upstream. Does NOT use web_search (research already did). Three
     attempts: a parse/contract failure retries with `JSON_RETRY_NUDGE`; a FAQ
     shortfall retries with `FAQS_RETRY_NUDGE` and then soft-degrades to
-    `MIN_FAQS`.
+    `MIN_FAQS`. Keyword placement is a hard contract across the distinct
+    editorial title, meta description, Quick answer paragraph, and first
+    heading; violations retry with a targeted nudge naming every broken
+    placement and, after all attempts, fail rather than publishing
+    off-contract.
 
     When *required_keywords* is non-empty (caller-provided secondary keywords),
     every phrase is guaranteed to appear in the finished article: a shortfall
@@ -204,7 +241,8 @@ def generate_draft(
     dropped.
 
     Once a structurally valid draft exists, `quality.evaluate` runs the
-    non-structural checks (facts grounding, keyword in the opening, banned
+    non-structural checks (facts grounding, keyword in the Quick answer, meta
+    description length/front-loading, banned
     words, length, link counts). Any issue gets up to `quality.MAX_FIX_ATTEMPTS`
     follow-up turns asking the model to rewrite and fix it, in the same
     conversation. Returned `remaining_issues` is empty when the draft is clean
@@ -266,7 +304,7 @@ def generate_draft(
     # re-validate a rewritten draft the same way. Bundled once to avoid an
     # 8-argument call at every one of the three places that need it below.
     quality_kwargs = dict(
-        refs=refs, site=site, link_ctx=links,
+        keyword=keyword, refs=refs, site=site, link_ctx=links,
         word_count_target=research.word_count_target, rate_lines=rate_lines,
         fallback_cluster=fallback_cluster, allowed_urls=allowed,
         required_keywords=required_keywords, category_required=category_scoped,
@@ -287,7 +325,18 @@ def generate_draft(
                 min_faqs=min_faqs,
                 required_keywords=required_keywords,
                 category_required=category_scoped,
+                keyword=keyword,
             )
+        except KeywordPlacementShortfall as err:
+            last_err = err
+            messages.append({"role": "assistant", "content": text})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": prompts.keyword_placement_retry_nudge(err.problems, keyword),
+                }
+            )
+            continue
         except KeywordShortfall as err:
             last_err = err
             if not is_final:
@@ -304,6 +353,7 @@ def generate_draft(
                 fallback_cluster=fallback_cluster,
                 allowed_urls=allowed,
                 category_required=category_scoped,
+                keyword=keyword,
             )
             return _fix_quality(cfg, messages, text, draft, min_faqs=min_faqs, **quality_kwargs)
         except FaqsShortfall as err:
@@ -332,6 +382,7 @@ def _fix_quality(
     text: str,
     draft: Draft,
     *,
+    keyword: str,
     refs: Refs,
     site: Site,
     link_ctx: LinkContext,
@@ -354,7 +405,7 @@ def _fix_quality(
     otherwise-valid, if imperfect, draft over.
     """
     issues = quality.evaluate(
-        draft, refs=refs, site=site, link_ctx=link_ctx,
+        draft, keyword=keyword, refs=refs, site=site, link_ctx=link_ctx,
         word_count_target=word_count_target, rate_lines=rate_lines,
     )
     for _ in range(quality.MAX_FIX_ATTEMPTS):
@@ -371,11 +422,12 @@ def _fix_quality(
                 min_faqs=min_faqs,
                 required_keywords=required_keywords,
                 category_required=category_required,
+                keyword=keyword,
             )
         except ValueError:
             break
         issues = quality.evaluate(
-            draft, refs=refs, site=site, link_ctx=link_ctx,
+            draft, keyword=keyword, refs=refs, site=site, link_ctx=link_ctx,
             word_count_target=word_count_target, rate_lines=rate_lines,
         )
     return draft, issues
@@ -391,13 +443,14 @@ def _draft_with_backfilled_keywords(
     fallback_cluster: tuple[str, ...],
     allowed_urls: set[str],
     category_required: bool = True,
+    keyword: str | None = None,
 ) -> Draft:
     """Parse the final model output and force any missing keywords into FAQs.
 
-    Re-runs `_to_draft` WITHOUT the keyword check (the body/FAQs are otherwise
-    valid), then appends one FAQ per still-missing phrase via
-    `keywords.backfill_faqs`. Guarantees a provided keyword is never dropped even
-    when the model repeatedly refuses to place it.
+    Re-runs `_to_draft` with the same hard contract (including all required
+    keyword placements, when *keyword* is given) and then appends one FAQ per
+    still-missing phrase via `keywords.backfill_faqs`. Guarantees a provided
+    keyword is never dropped even when the model repeatedly refuses to place it.
 
     *country* is None on a provider-only post, which `backfill_faqs` phrases for
     any destination rather than naming a country the post never scoped to.
@@ -407,6 +460,7 @@ def _draft_with_backfilled_keywords(
         fallback_cluster=fallback_cluster,
         allowed_urls=allowed_urls,
         category_required=category_required,
+        keyword=keyword,
     )
     faqs = keywords_mod.backfill_faqs(draft.faqs, missing, country, cta, vocab=vocab)
     return replace(draft, faqs=faqs)

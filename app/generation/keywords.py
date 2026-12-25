@@ -139,6 +139,119 @@ def normalize(text: str) -> str:
     return _WS.sub(" ", text).strip().casefold()
 
 
+def title_keyword_problem(title: str, keyword: str) -> str | None:
+    """Return why *title* breaks the editorial-headline contract, or None.
+
+    The title must be a distinct editorial headline — not the target keyword by
+    itself — while still containing the exact keyword as a contiguous phrase,
+    matched case-insensitively with incidental whitespace ignored.
+    """
+    n_title = normalize(title)
+    n_keyword = normalize(keyword)
+    if not n_keyword:
+        return None
+    if n_keyword not in n_title:
+        return f"The title {title!r} must contain the target keyword {keyword!r}."
+    if n_title == n_keyword:
+        return (
+            f"The title must be a distinct editorial headline, not just the "
+            f"keyword {keyword!r}."
+        )
+    return None
+
+
+def meta_description_keyword_problem(meta_description: str, keyword: str) -> str | None:
+    """The meta description must naturally include the exact target keyword."""
+    if not normalize(keyword):
+        return None
+    if normalize(keyword) not in normalize(meta_description):
+        return (
+            f"The meta_description {meta_description!r} must contain the target "
+            f"keyword {keyword!r} naturally."
+        )
+    return None
+
+
+def quick_answer_keyword_problem(tldr: str, keyword: str) -> str | None:
+    """The leading Quick answer paragraph (the TL;DR) must include the keyword."""
+    if not normalize(keyword):
+        return None
+    if normalize(keyword) not in normalize(tldr):
+        return (
+            f"The tldr / Quick answer paragraph must contain the target keyword "
+            f"{keyword!r} naturally."
+        )
+    return None
+
+
+_ATX_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+
+
+def first_markdown_heading(content: str) -> str | None:
+    """Return the text of the first ATX Markdown heading outside code fences."""
+    in_fence = False
+    for line in content.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = _ATX_HEADING.match(line)
+        if match:
+            return match.group(1).strip()
+    return None
+
+
+def first_heading_keyword_problem(content: str, keyword: str) -> str | None:
+    """The first content heading must contain the keyword when content has one.
+
+    If the content has no Markdown heading, the article title is the post's
+    first heading and the title check covers it. If content does have a first
+    heading (often an H2 titled like the page or an introduction), the exact
+    keyword must appear in that heading.
+    """
+    if not normalize(keyword):
+        return None
+    heading = first_markdown_heading(content)
+    if heading is None:
+        return None
+    if normalize(keyword) not in normalize(heading):
+        return (
+            f"The first heading {heading!r} must contain the target keyword "
+            f"{keyword!r} naturally."
+        )
+    return None
+
+
+def keyword_placement_problems(
+    *,
+    title: str,
+    meta_description: str,
+    tldr: str,
+    content: str,
+    keyword: str,
+) -> list[str]:
+    """Return every hard keyword-placement violation for one draft.
+
+    The same target keyword must appear naturally in the title, meta
+    description, Quick answer paragraph (``tldr``), and first heading of the
+    post (content's first heading when present, otherwise the title check).
+    """
+    if not normalize(keyword):
+        return []
+    problems: list[str] = []
+    for problem in (
+        title_keyword_problem(title, keyword),
+        meta_description_keyword_problem(meta_description, keyword),
+        quick_answer_keyword_problem(tldr, keyword),
+        first_heading_keyword_problem(content, keyword),
+    ):
+        if problem:
+            problems.append(problem)
+    return problems
+
+
 def _article_haystack(content: str, tldr: str, faqs: tuple[dict, ...]) -> str:
     """Normalized concatenation of all reader-visible article text.
 

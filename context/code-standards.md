@@ -119,7 +119,19 @@ This codebase explains intent heavily and should stay that way:
   asked to invent SERP details.
 - Preserve the structured draft contract: title, meta description, Markdown
   content, TL;DR, keyword cluster, and FAQs.
-- Quality checks in `app/generation/quality.py` are advisory but drive the
+- Keyword placement is a hard contract across all generated blogs: the exact
+  target keyword (case-insensitive contiguous phrase) must appear naturally in
+  the distinct editorial `title` (never just the keyword itself), the
+  `meta_description`, the `tldr` Quick answer first paragraph, and the first
+  Markdown heading of `content` (or the title when content has no heading).
+  Invalid placements retry with one targeted nudge naming every violation and
+  fail the keyword after retries instead of publishing.
+- Meta descriptions aim for 120-155 characters with the keyword/hook
+  front-loaded within ~110 characters; `quality.py` flags length/front-loading
+  advisories and Quick answer keyword presence, while hard placement is
+  enforced in `writer.py`.
+- Quality checks in `app/generation/quality.py` are advisory (including Quick
+  answer keyword presence and meta length/front-loading) but drive the
   auto-fix loop; a draft still imperfect after `MAX_FIX_ATTEMPTS` is sent with
   issues in the trace, not silently dropped.
 - `app/publish.py` folds the TL;DR into the leading blockquote without

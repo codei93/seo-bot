@@ -42,13 +42,14 @@ app/
     unsplash.py            Cover-image lookup with graceful fallback
   generation/
     keywords.py            Normalisation, context helpers, keyword checks,
-                           FAQ backfill
+                           hard keyword-placement contract, FAQ backfill
     links.py               Deterministic link building, stripping, counting
     references.py          Loads and distils site reference markdown
     prompts.py             System/user prompts and revision nudges
     research.py            Keyword cluster + competitor SERP/page research
     writer.py              Draft JSON extraction/coercion, model write loop,
-                           structural retries, quality auto-fix loop
+                           hard keyword-placement contract, structural retries,
+                           quality auto-fix loop
     quality.py             Post-write checks and issue nudge generation
 tests/                     Offline pytest suite and fixtures
 ```
@@ -74,9 +75,10 @@ Config.load()
 ```
 
 A research failure degrades to a deterministic `ResearchResult`; a write
-failure fails that article; a publish failure/duplicate is surfaced in the
-result and never writes the ledger. Quality issues are reported but do not block
-sending an otherwise valid draft.
+failure (including any draft that still breaks the keyword-placement contract
+after retries) fails that article; a publish failure/duplicate is surfaced in
+the result and never writes the ledger. Quality issues are reported but do not
+block sending an otherwise valid draft.
 
 ## Storage Architecture
 

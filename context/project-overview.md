@@ -37,10 +37,16 @@ The operator provides `--keyword` plus at least one scope axis, and optionally
    1–5 organic results, and reports their common structure plus a
    `competitor_gap`. If this fails, the pipeline degrades to a deterministic
    template with `pages_read=0`.
-4. **Write** — the model produces a structured draft: title, meta description,
-   Markdown content, TL;DR, keyword cluster, and 6–8 FAQs. `quality.evaluate`
-   checks facts grounding, title in the opening, banned words, length, link
-   counts, and invented percentages; issues trigger up to two revision turns.
+4. **Write** — the model produces a structured draft with a hard keyword
+   placement contract: the exact target keyword must appear naturally in a
+   distinct editorial title, the 120–155 character meta description
+   (front-loaded within ~110 characters), the TL;DR Quick answer first
+   paragraph, and the first heading (or title when content has no heading).
+   Invalid placements retry with one targeted nudge naming every issue and
+   fail the keyword after three attempts. `quality.evaluate` checks facts
+   grounding, Quick answer keyword presence, meta length/front-loading, banned
+   words, length, link counts, and invented percentages; issues trigger up to
+   two advisory revision turns.
 5. **Cover image** — Unsplash supplies a hero image URL when available; a
    missing image does not block the draft.
 6. **Publish** — validate scope/category, fold the TL;DR into the Markdown body,

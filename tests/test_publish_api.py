@@ -85,6 +85,7 @@ def test_request_goes_to_the_sites_endpoint_with_auth_and_idempotency(monkeypatc
     assert body["cover_image_url"] == "https://img"
     assert body["author"] == "DutyBridge"
     assert body["content"].startswith("> **Quick answer:**")
+    assert "kenya electronics duty — duty plus VAT." in body["content"]
     assert result.status == "created"
     assert result.url == "https://dutypricing.com/en/blog/x"
 

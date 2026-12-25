@@ -9,6 +9,8 @@ comes back clean, and a draft that never clears its issues still returns
 
 import json
 
+import pytest
+
 from app.generation import quality, writer
 from app.generation.references import Refs
 from app.models import ArticleContext, Country, Link, LinkContext, ResearchResult
@@ -18,7 +20,13 @@ _KE = Country(id="ke", name="Kenya", code="KE", currency_code="KES", de_minimis_
 _SITE = make_site()
 _REFS = Refs(fixture_ref_locations())
 _FAQS = [{"question": f"Q{i}?", "answer": f"A{i}."} for i in range(6)]
-_TITLE = "Import Duty on Electronics in Kenya"
+_KEYWORD = "Import Duty on Electronics in Kenya"
+_TITLE = "How Much Import Duty on Electronics in Kenya in 2026?"
+_META = (
+    "Import Duty on Electronics in Kenya: see how duty, VAT, excise and levy "
+    "stack up, with a worked landed-cost example and practical clearance tips."
+)
+_TLDR = "Import Duty on Electronics in Kenya depends on duty, VAT and other charges."
 _LINKS = LinkContext(
     internal=(
         Link(url="https://dutypricing.com/en", suggested_anchor="home"),
@@ -52,10 +60,16 @@ def _body(words: int) -> str:
     return lead + filler
 
 
-def _output(content: str) -> str:
+def _output(
+    content: str,
+    *,
+    title: str = _TITLE,
+    meta_description: str = _META,
+    tldr: str = _TLDR,
+) -> str:
     obj = {
-        "title": _TITLE, "meta_description": "m", "content": content, "category": "Electronics",
-        "image_query": "kenya electronics", "tldr": "A short answer.",
+        "title": title, "meta_description": meta_description, "content": content,
+        "category": "Electronics", "image_query": "kenya electronics", "tldr": tldr,
         "keyword_cluster": ["a", "b", "c", "d"], "faqs": _FAQS,
     }
     return f"```json\n{json.dumps(obj)}\n```"
@@ -71,7 +85,7 @@ def test_a_clean_draft_costs_exactly_one_model_call(monkeypatch):
     monkeypatch.setattr(writer.llm, "chat", _chat)
     draft, issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        site=_SITE, category="Electronics", keyword=_TITLE,
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
         research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
     )
     assert issues == ()
@@ -90,7 +104,7 @@ def test_a_fixable_issue_is_fixed_in_one_extra_round(monkeypatch):
     monkeypatch.setattr(writer.llm, "chat", _chat)
     draft, issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        site=_SITE, category="Electronics", keyword=_TITLE,
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
         research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
     )
     assert issues == ()
@@ -111,7 +125,7 @@ def test_an_unfixable_issue_still_returns_after_the_budget(monkeypatch):
     monkeypatch.setattr(writer.llm, "chat", _chat)
     draft, issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        site=_SITE, category="Electronics", keyword=_TITLE,
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
         research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
     )
     assert len(calls) == 1 + quality.MAX_FIX_ATTEMPTS
@@ -132,7 +146,7 @@ def test_a_fix_round_that_fails_to_parse_keeps_the_last_good_draft(monkeypatch):
     monkeypatch.setattr(writer.llm, "chat", _chat)
     draft, issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        site=_SITE, category="Electronics", keyword=_TITLE,
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
         research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
     )
     assert len(calls) == 2  # stopped after the unparseable fix round, didn't retry further
@@ -154,8 +168,106 @@ def test_grounded_number_issue_is_fixable_too(monkeypatch):
     monkeypatch.setattr(writer.llm, "chat", _chat)
     draft, issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        site=_SITE, category="Electronics", keyword=_TITLE,
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
         research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
     )
     assert len(calls) == 2
     assert issues == ()
+
+
+# ── Editorial title contract ──────────────────────────────────────────────────
+
+
+def test_off_contract_title_retries_with_a_targeted_nudge(monkeypatch):
+    """A title equal to the keyword is rejected before quality and retried."""
+    replies = [_output(_body(1000), title=_KEYWORD), _output(_body(1000))]
+    nudges = []
+
+    def _chat(cfg, messages, **kw):
+        nudges.append(messages[-1]["content"] if len(messages) > 1 else None)
+        return replies[len(nudges) - 1]
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    draft, issues = writer.generate_draft(
+        None, _ctx(), ["Electronics"],
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
+        research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+    )
+    assert len(nudges) == 2
+    assert "editorial headline" in nudges[1]
+    assert _KEYWORD in nudges[1]
+    assert draft.title == _TITLE
+    assert issues == ()
+
+
+def test_persistently_off_contract_title_fails_after_retries(monkeypatch):
+    """After retries, an invalid title fails the keyword instead of publishing."""
+    calls = []
+
+    def _chat(cfg, messages, **kw):
+        calls.append(1)
+        return _output(_body(1000), title="Kenya Electronics Buying Guide")
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    with pytest.raises(ValueError, match="must contain the target keyword"):
+        writer.generate_draft(
+            None, _ctx(), ["Electronics"],
+            site=_SITE, category="Electronics", keyword=_KEYWORD,
+            research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+        )
+    assert len(calls) == 3
+
+
+def test_broken_meta_tldr_and_first_heading_retry_with_all_fixes_at_once(monkeypatch):
+    """Every placement violation is reported together in one targeted nudge."""
+    bad = _output(
+        "## Introduction\n\n" + _body(1000),
+        meta_description="Too short and missing the keyword.",
+        tldr="Customs charges apply on arrival.",
+    )
+    good = _output("## Import Duty on Electronics in Kenya\n\n" + _body(1000))
+    replies = [bad, good]
+    nudges = []
+
+    def _chat(cfg, messages, **kw):
+        nudges.append(messages[-1]["content"] if len(messages) > 1 else None)
+        return replies[len(nudges) - 1]
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    draft, issues = writer.generate_draft(
+        None, _ctx(), ["Electronics"],
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
+        research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+    )
+    assert len(nudges) == 2
+    assert "meta_description" in nudges[1]
+    assert "Quick answer" in nudges[1]
+    assert "first heading" in nudges[1]
+    assert draft.title == _TITLE
+    assert issues == ()
+
+
+def test_meta_description_length_and_frontload_quality_issues_auto_fix(monkeypatch):
+    """Meta length/front-loading is advisory quality and gets a fix round."""
+    bad = _output(
+        "## Import Duty on Electronics in Kenya\n\n" + _body(1000),
+        meta_description=f"{_KEYWORD} is too short and misses the mobile hook.",
+    )
+    good = _output("## Import Duty on Electronics in Kenya\n\n" + _body(1000))
+    replies = [bad, good]
+    calls = []
+
+    def _chat(cfg, messages, **kw):
+        calls.append(messages[-1]["content"] if len(messages) > 1 else None)
+        return replies[len(calls) - 1]
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    draft, issues = writer.generate_draft(
+        None, _ctx(), ["Electronics"],
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
+        research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+    )
+    assert len(calls) == 2
+    assert "120-155" in calls[1]
+    assert issues == ()
+    assert draft.meta_description == _META
