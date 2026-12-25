@@ -35,6 +35,7 @@ database paths for existing site rows.
 | Removed Supabase export path, `_docs/`, and `data_source` field | Done | `app/`, `tests/`, `README.md`, `context/` |
 | Project-level agent context and installed skills | Done | `AGENTS.md`, `context/`, `.agents/skills/`, `skills-lock.json`, `README.md` |
 | Site asset folder renamed from `sites` to `uploads` | Done | `uploads/`, `README.md`, `app/seed_site.py`, `main.py`, `tests/`, `context/` |
+| `.env.example` documents the working free OpenRouter provider fallback chain | Done | `.env.example` |
 
 ---
 
