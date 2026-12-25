@@ -126,6 +126,16 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         'Example: "electronics VAT KE,import tax on electronics in Kenya"',
     )
     p.add_argument(
+        "--title",
+        action="append",
+        default=[],
+        metavar="TEXT",
+        help="Exact editorial title to use instead of an LLM-generated one. "
+        "Optional; repeatable and aligned by position with --keyword. Keywords "
+        "without a supplied title use an LLM-generated title. The title must "
+        "contain the primary keyword verbatim and differ from the keyword itself.",
+    )
+    p.add_argument(
         "--dry-run",
         action="store_true",
         help="Generate and print drafts without sending anything to the site.",
@@ -159,6 +169,8 @@ def _build_cli_targets(
     category means "pick one" or "no category", not "reuse the previous".
 
     ``--secondary-keywords`` is a single comma-separated string applied to all targets.
+    ``--title`` is positionally aligned without reuse: a keyword past the last
+    supplied title uses the model-generated title.
     """
     secondary = tuple(s.strip() for s in args.secondary_keywords.split(",") if s.strip()) if args.secondary_keywords else ()
     targets: list[KeywordTarget] = []
@@ -180,9 +192,10 @@ def _build_cli_targets(
                 continue
 
         cat = args.category[i] if i < len(args.category) else None
+        title = args.title[i].strip() if i < len(args.title) else None
         target = KeywordTarget(
             keyword=kw, country=country, category=cat,
-            secondary_keywords=secondary, provider=provider,
+            secondary_keywords=secondary, provider=provider, title=title,
         )
         if not target.is_valid:
             print(f"  ! keyword {kw!r} has no country, provider, or category — skipped")
@@ -297,6 +310,7 @@ def _generate_for_target(
             research=serp, cluster=cluster, links=link_ctx, refs=refs,
             required_keywords=target.secondary_keywords,
             all_countries=all_country_names,
+            forced_title=target.title,
         )
     except Exception as err:
         _stage(4, "write draft", mark="✗", detail=str(err))
@@ -413,6 +427,21 @@ def main(argv: list[str]) -> int:
                 "Error: --keyword value must be a real topic, "
                 f"got {kw!r}."
             )
+            return 1
+
+    if len(args.title) > len(args.keyword):
+        print(
+            f"Error: {len(args.title)} --title value(s) were given for "
+            f"{len(args.keyword)} --keyword value(s); provide at most one title "
+            "per keyword."
+        )
+        return 1
+
+    for kw, title in zip(args.keyword, args.title):
+        title = title.strip()
+        problem = keywords.title_keyword_problem(title, kw)
+        if problem:
+            print(f"Error: invalid --title for {kw!r}: {problem}")
             return 1
 
     try:

@@ -374,3 +374,49 @@ def test_clean_draft_shows_quality_checks_clean(run, monkeypatch, capsys):
     assert "quality checks clean" in out
     # A clean draft costs no extra (fix-round) model calls: 1 research + 1 write.
     assert run["llm_calls"] == 2
+
+
+# ── Optional supplied editorial title ────────────────────────────────────────
+
+
+_FORCED_TITLE = "Kenya Electronics Duty Guide for Importers"
+
+
+def test_title_flag_uses_exact_supplied_title_and_slug(run):
+    assert main_mod.main([*_ARGS, "--title", _FORCED_TITLE]) == 0
+    body = run["posts"][0]["json"]
+    assert body["title"] == _FORCED_TITLE
+    assert body["slug"] == "kenya-electronics-duty-guide-for-importers"
+    assert _FORCED_TITLE in run["prompts"][0]
+
+
+@pytest.mark.parametrize("bad_title", ["Electronics Import Guide", "Kenya electronics duty"])
+def test_invalid_title_is_rejected_before_any_model_call(run, capsys, bad_title):
+    assert main_mod.main([*_ARGS, "--title", bad_title]) == 1
+    out = capsys.readouterr().out
+    assert "invalid --title" in out
+    assert run["llm_calls"] == 0 and run["posts"] == []
+
+
+def test_more_titles_than_keywords_is_rejected_before_any_model_call(run, capsys):
+    args = [
+        "--keyword", "Kenya electronics duty", "--country", "KE",
+        "--title", _FORCED_TITLE,
+        "--title", "Kenya Electronics Duty: Another Headline",
+    ]
+    assert main_mod.main(args) == 1
+    assert "at most one title per keyword" in capsys.readouterr().out
+    assert run["llm_calls"] == 0 and run["posts"] == []
+
+
+def test_fewer_titles_leave_remaining_keywords_to_the_model(run):
+    args = [
+        "--keyword", "Kenya electronics duty",
+        "--keyword", "Kenya electronics",
+        "--country", "KE", "--category", "electronics",
+        "--title", _FORCED_TITLE,
+    ]
+    assert main_mod.main(args) == 0
+    assert len(run["posts"]) == 2
+    assert run["posts"][0]["json"]["title"] == _FORCED_TITLE
+    assert run["posts"][1]["json"]["title"] == _DRAFT["title"]

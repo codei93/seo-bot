@@ -135,6 +135,7 @@ def _to_draft(
     required_keywords: tuple[str, ...] = (),
     category_required: bool = True,
     keyword: str | None = None,
+    forced_title: str | None = None,
 ) -> Draft:
     """Validate the parsed object against the contract and coerce to a Draft.
 
@@ -156,15 +157,22 @@ def _to_draft(
     country post with no category): the prompt asks for `""` there, so an empty
     category is the contract being met, not a violation. The draft keeps the
     empty string and `publish` maps it to a null `category_id`.
+
+    When *forced_title* is given it replaces the model's title before placement
+    validation, so the supplied editorial headline is authoritative even if
+    the model returns its own title or omits the field.
     """
+    forced = forced_title.strip() if forced_title is not None else None
     hard = ["title", "meta_description", "content", "image_query"]
+    if forced is not None:
+        hard.remove("title")
     if category_required:
         hard.append("category")
     missing = [k for k in hard if not str(obj.get(k, "")).strip()]
     if missing:
         raise ValueError(f"Draft is missing required field(s): {', '.join(missing)}")
 
-    title = str(obj["title"]).strip()
+    title = forced if forced is not None else str(obj["title"]).strip()
     meta_description = str(obj["meta_description"]).strip()
 
     content = str(obj["content"]).strip()
@@ -221,6 +229,7 @@ def generate_draft(
     refs: Refs | None = None,
     required_keywords: tuple[str, ...] = (),
     all_countries: tuple[str, ...] = (),
+    forced_title: str | None = None,
 ) -> tuple[Draft, tuple[str, ...]]:
     """Run the write agent for one article and return (Draft, remaining_issues).
 
@@ -255,7 +264,18 @@ def generate_draft(
     *category* may be None. In that case the allowed-country list handed to the
     system prompt is *all_countries* rather than the single target, so the model
     knows the market it is writing for without singling one out.
+
+    When *forced_title* is provided it must already contain the primary
+    *keyword* verbatim and differ from it; it is validated before any model
+    call and threaded through every retry, backfill, and quality-fix round so
+    the published title is always exactly the supplied title.
     """
+    if forced_title is not None:
+        forced_title = forced_title.strip()
+        title_problem = keywords_mod.title_keyword_problem(forced_title, keyword)
+        if title_problem:
+            raise ValueError(f"Invalid forced title: {title_problem}")
+
     refs = refs or refs_for(site)
     allowed = links.allowed_urls()
     fallback_cluster = tuple(cluster)
@@ -279,6 +299,7 @@ def generate_draft(
         provider=provider_name,
         country_scoped=country_scoped,
         category_scoped=category_scoped,
+        forced_title=forced_title,
     )
     rate_lines = filter_rate_lines(ctx, category)
     user = prompts.user_prompt(
@@ -297,6 +318,7 @@ def generate_draft(
         provider=provider_name,
         provider_url=ctx.provider.base_url if ctx.provider else "",
         all_countries=all_countries,
+        forced_title=forced_title,
     )
     messages = [{"role": "user", "content": f"{system}\n\n{user}"}]
 
@@ -308,6 +330,7 @@ def generate_draft(
         word_count_target=research.word_count_target, rate_lines=rate_lines,
         fallback_cluster=fallback_cluster, allowed_urls=allowed,
         required_keywords=required_keywords, category_required=category_scoped,
+        forced_title=forced_title,
     )
 
     attempts = 3
@@ -326,6 +349,7 @@ def generate_draft(
                 required_keywords=required_keywords,
                 category_required=category_scoped,
                 keyword=keyword,
+                forced_title=forced_title,
             )
         except KeywordPlacementShortfall as err:
             last_err = err
@@ -354,6 +378,7 @@ def generate_draft(
                 allowed_urls=allowed,
                 category_required=category_scoped,
                 keyword=keyword,
+                forced_title=forced_title,
             )
             return _fix_quality(cfg, messages, text, draft, min_faqs=min_faqs, **quality_kwargs)
         except FaqsShortfall as err:
@@ -393,6 +418,7 @@ def _fix_quality(
     min_faqs: int,
     required_keywords: tuple[str, ...],
     category_required: bool,
+    forced_title: str | None = None,
 ) -> tuple[Draft, tuple[str, ...]]:
     """Run quality.evaluate; if it finds issues, give the model up to
     `quality.MAX_FIX_ATTEMPTS` follow-up turns (same conversation) to fix them.
@@ -423,6 +449,7 @@ def _fix_quality(
                 required_keywords=required_keywords,
                 category_required=category_required,
                 keyword=keyword,
+                forced_title=forced_title,
             )
         except ValueError:
             break
@@ -444,6 +471,7 @@ def _draft_with_backfilled_keywords(
     allowed_urls: set[str],
     category_required: bool = True,
     keyword: str | None = None,
+    forced_title: str | None = None,
 ) -> Draft:
     """Parse the final model output and force any missing keywords into FAQs.
 
@@ -461,6 +489,7 @@ def _draft_with_backfilled_keywords(
         allowed_urls=allowed_urls,
         category_required=category_required,
         keyword=keyword,
+        forced_title=forced_title,
     )
     faqs = keywords_mod.backfill_faqs(draft.faqs, missing, country, cta, vocab=vocab)
     return replace(draft, faqs=faqs)
