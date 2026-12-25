@@ -11,6 +11,7 @@ import json
 
 import pytest
 
+from app.generation import keywords as kw
 from app.generation import quality, writer
 from app.generation.references import Refs
 from app.models import ArticleContext, Country, Link, LinkContext, ResearchResult
@@ -22,6 +23,7 @@ _REFS = Refs(fixture_ref_locations())
 _FAQS = [{"question": f"Q{i}?", "answer": f"A{i}."} for i in range(6)]
 _KEYWORD = "Import Duty on Electronics in Kenya"
 _TITLE = "How Much Import Duty on Electronics in Kenya in 2026?"
+_FORCED_TITLE = "Import Duty on Electronics in Kenya: Full 2026 Guide"
 _META = (
     "Import Duty on Electronics in Kenya: see how duty, VAT, excise and levy "
     "stack up, with a worked landed-cost example and practical clearance tips."
@@ -271,3 +273,115 @@ def test_meta_description_length_and_frontload_quality_issues_auto_fix(monkeypat
     assert "120-155" in calls[1]
     assert issues == ()
     assert draft.meta_description == _META
+
+
+# ── Optional supplied editorial title ────────────────────────────────────────
+
+
+def test_forced_title_overrides_model_title_without_extra_retry(monkeypatch):
+    """The supplied title wins even when the model's own title would fail."""
+    calls = []
+
+    def _chat(cfg, messages, **kw):
+        calls.append(messages[0]["content"])
+        return _output(_body(1000), title=_KEYWORD)
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    draft, issues = writer.generate_draft(
+        None, _ctx(), ["Electronics"],
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
+        research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+        forced_title=_FORCED_TITLE,
+    )
+    assert len(calls) == 1
+    assert _FORCED_TITLE in calls[0]
+    assert draft.title == _FORCED_TITLE
+    assert issues == ()
+
+
+@pytest.mark.parametrize("bad_title", ["Electronics Buying Guide", _KEYWORD])
+def test_invalid_forced_title_fails_before_any_model_call(monkeypatch, bad_title):
+    calls = []
+
+    def _chat(cfg, messages, **kw):
+        calls.append(1)
+        return _output(_body(1000))
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    with pytest.raises(ValueError, match="Invalid forced title"):
+        writer.generate_draft(
+            None, _ctx(), ["Electronics"],
+            site=_SITE, category="Electronics", keyword=_KEYWORD,
+            research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+            forced_title=bad_title,
+        )
+    assert calls == []
+
+
+def test_forced_title_survives_quality_fix_round(monkeypatch):
+    replies = [
+        _output(_body(100), title=_KEYWORD),
+        _output(_body(1000), title=_KEYWORD),
+    ]
+    calls = []
+
+    def _chat(cfg, messages, **kw):
+        calls.append(messages[-1]["content"] if len(messages) > 1 else None)
+        return replies[len(calls) - 1]
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    draft, issues = writer.generate_draft(
+        None, _ctx(), ["Electronics"],
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
+        research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+        forced_title=_FORCED_TITLE,
+    )
+    assert len(calls) == 2
+    assert "floor" in calls[1]
+    assert draft.title == _FORCED_TITLE
+    assert draft.content == _body(1000)
+    assert issues == ()
+
+
+def test_forced_title_survives_keyword_placement_retry(monkeypatch):
+    replies = [
+        _output("## Introduction\n\n" + _body(1000), title=_KEYWORD),
+        _output("## Import Duty on Electronics in Kenya\n\n" + _body(1000), title=_KEYWORD),
+    ]
+    calls = []
+
+    def _chat(cfg, messages, **kw):
+        calls.append(messages[-1]["content"] if len(messages) > 1 else None)
+        return replies[len(calls) - 1]
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    draft, issues = writer.generate_draft(
+        None, _ctx(), ["Electronics"],
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
+        research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+        forced_title=_FORCED_TITLE,
+    )
+    assert len(calls) == 2
+    assert "first heading" in calls[1]
+    assert draft.title == _FORCED_TITLE
+    assert issues == ()
+
+
+def test_forced_title_survives_keyword_backfill(monkeypatch):
+    required = ("do you pay import tax",)
+    calls = []
+
+    def _chat(cfg, messages, **kw):
+        calls.append(1)
+        return _output(_body(1000), title=_KEYWORD)
+
+    monkeypatch.setattr(writer.llm, "chat", _chat)
+    draft, _issues = writer.generate_draft(
+        None, _ctx(), ["Electronics"],
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
+        research=_research(), cluster=["a", "b"], links=_LINKS, refs=_REFS,
+        required_keywords=required, forced_title=_FORCED_TITLE,
+    )
+    assert len(calls) == 3
+    assert draft.title == _FORCED_TITLE
+    assert kw.missing_keywords(draft.content, draft.tldr, draft.faqs, required) == []

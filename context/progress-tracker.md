@@ -9,18 +9,18 @@ immediately know what is done, what is in progress, and what comes next.
 
 **Phase:** Editorial title keyword contract (`feat/editorial-title-keyword`)
 **Branch:** `feat/editorial-title-keyword`
-**Last completed:** Implemented and verified the hard keyword-placement
-contract for all generated blogs: the exact target keyword
-(case-insensitive contiguous match) must appear naturally in the distinct
-editorial title (not just the keyword), the 120-155 character meta description
-(front-loaded within ~110 chars), the `tldr` Quick answer first paragraph, and
-the first Markdown heading of the post (or title when content has no heading).
-Violations retry with one targeted nudge naming every issue and fail the
-keyword after 3 attempts. Quality checks now cover Quick answer keyword
-presence plus meta length/front-loading advisories. Prompts, writer, publish
-Quick answer fallback, tests, README, and context docs updated.
+**Last completed:** Implemented the hard keyword-placement contract plus
+optional exact editorial title overrides. Generated posts still require the
+target keyword (case-insensitive contiguous match) in the distinct editorial
+title, 120-155 character meta description (front-loaded within ~110 chars),
+`tldr` Quick answer first paragraph, and first Markdown heading. `--title` is
+optional, repeatable, and positionally aligned with `--keyword`: supplied
+titles are validated before the ledger/model, override the model's title, and
+survive retries, keyword backfill, and quality-fix rounds; missing titles keep
+the LLM-generated path. Prompts, writer, CLI, models, tests, README, and
+context docs updated.
 
-**Next:** Merge `feat/editorial-title-keyword` into `develop`.
+**Next:** Commit verified changes on `feat/editorial-title-keyword`.
 
 ---
 
@@ -42,6 +42,7 @@ Quick answer fallback, tests, README, and context docs updated.
 | Site asset folder renamed from `sites` to `uploads` | Done | `uploads/`, `README.md`, `app/seed_site.py`, `main.py`, `tests/`, `context/` |
 | `.env.example` documents the working free OpenRouter provider fallback chain | Done | `.env.example` |
 | Hard keyword-placement contract across title, meta description, Quick answer, and first heading with targeted retries and meta/Quick answer quality checks | Done | `app/generation/{prompts,writer,keywords,quality}.py`, `app/publish.py`, `README.md`, `tests/`, `context/` |
+| Optional exact editorial title override via repeatable `--title`, with preflight validation and propagation through retries/backfill/quality fixes | Done | `main.py`, `app/models.py`, `app/generation/{prompts,writer}.py`, `README.md`, `tests/`, `context/` |
 
 ---
 
@@ -71,7 +72,7 @@ Quick answer fallback, tests, README, and context docs updated.
 
 Offline test suite covers the pipeline, database layer, providers, quality
 checks, research, publishing contract, and both real site profiles without
-network or MySQL. Latest baseline: `341 passed`. There is no frontend build or
+network or MySQL. Latest baseline: `352 passed`. There is no frontend build or
 lint step.
 
 ---

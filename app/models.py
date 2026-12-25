@@ -178,6 +178,7 @@ class KeywordTarget:
     category: str | None = None
     secondary_keywords: tuple[str, ...] = ()  # custom cluster; empty = use build_cluster
     provider: Provider | None = None
+    title: str | None = None  # exact editorial title override; None = model-generated
 
     @property
     def is_valid(self) -> bool:

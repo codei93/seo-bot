@@ -29,6 +29,8 @@ The JSON contract is enforced in `writer` via extraction and validation.
 
 from __future__ import annotations
 
+import json
+
 from ..models import LinkContext, ResearchResult
 from ..sites import Site
 from .references import Refs
@@ -60,6 +62,7 @@ def system_prompt(
     provider: str = "",
     country_scoped: bool = True,
     category_scoped: bool = True,
+    forced_title: str | None = None,
 ) -> str:
     """Build the system prompt: niche + brand voice rules + output contract.
 
@@ -81,11 +84,34 @@ def system_prompt(
     """
     country_list = ", ".join(allowed_countries)
     category_list = ", ".join(categories)
-    title_instruction = (
-        f'  "title": "A distinct, search-friendly editorial headline (50-70 chars) '
-        f'that contains the target keyword ({keyword}) verbatim and is not just '
-        f'the keyword itself. Becomes the page title and h1 heading."'
-    )
+    if forced_title:
+        title_instruction = (
+            f'  "title": {json.dumps(forced_title)} (use this EXACT supplied title '
+            "unchanged; it becomes the page title and h1 heading)"
+        )
+        title_consistency_rule = (
+            f"- The `title` field is FIXED to the supplied title "
+            f"{forced_title!r}. Copy it exactly; do not rewrite it."
+        )
+        title_content_rule = (
+            "the title is the supplied fixed editorial headline containing the "
+            "target keyword"
+        )
+    else:
+        title_instruction = (
+            f'  "title": "A distinct, search-friendly editorial headline (50-70 chars) '
+            f'that contains the target keyword ({keyword}) verbatim and is not just '
+            f'the keyword itself. Becomes the page title and h1 heading."'
+        )
+        title_consistency_rule = (
+            "- The `title` field MUST be a distinct, search-friendly editorial "
+            "headline (50-70 chars), NOT the keyword by itself, containing the "
+            "exact target keyword as a natural phrase."
+        )
+        title_content_rule = (
+            "the title must be a distinct editorial headline containing the target "
+            "keyword"
+        )
 
     # On an all-category post the model must return "" rather than guessing a
     # category: a wrong guess would file the post under a tag it isn't about, and
@@ -206,8 +232,7 @@ AVOID these AI-writing tells: {tells}
 
 KEYWORD CONSISTENCY — the exact target keyword ({keyword}) MUST appear naturally in all \
 four required on-page placements (case-insensitive; exact contiguous wording):
-- The `title` field MUST be a distinct, search-friendly editorial headline (50-70 chars), \
-NOT the keyword by itself, containing the exact target keyword as a natural phrase.
+{title_consistency_rule}
 - The `meta_description` field MUST naturally contain the exact target keyword. Aim for \
 120-155 characters, front-loading the main hook and keyword within the first ~110 \
 characters so mobile search results do not cut it off.
@@ -245,10 +270,9 @@ Bad: {site.vocab.image_bad_example}.",
   "content": "The full article body in Markdown. Use ## headings, short paragraphs \
 separated by blank lines, and a worked {site.vocab.formula_adjective} example. {example_rule} \
 The FIRST ## heading must naturally contain the exact target keyword ({keyword}). \
-KEYWORD CONSISTENCY: the title must be a distinct editorial headline containing the \
-target keyword, the meta_description must contain it naturally within the first ~110 \
-characters, the tldr Quick answer must contain it naturally, and the first heading must \
-contain it naturally."
+KEYWORD CONSISTENCY: {title_content_rule}, the meta_description must contain it \
+naturally within the first ~110 characters, the tldr Quick answer must contain it \
+naturally, and the first heading must contain it naturally."
 }}
 Do not add commentary before or after the JSON block."""
 
@@ -270,6 +294,7 @@ def user_prompt(
     provider: str = "",
     provider_url: str = "",
     all_countries: tuple[str, ...] = (),
+    forced_title: str | None = None,
 ) -> str:
     """Build the per-article instruction with rates, research, links, and voice.
 
@@ -346,6 +371,11 @@ def user_prompt(
         if research.competitor_gap else ""
     )
     cluster_block = ", ".join(cluster) if cluster else keyword
+    title_block = (
+        "\nEDITORIAL TITLE — FIXED: use this exact supplied title unchanged in the "
+        f"`title` field: {forced_title!r}\n"
+        if forced_title else ""
+    )
     cluster_instruction = (
         "KEYWORD CLUSTER — REQUIRED, every phrase must appear (body where it fits "
         "naturally, otherwise as a FAQ question). Use each about once; do not stuff:"
@@ -376,7 +406,7 @@ def user_prompt(
 {target_block}
 
 {rates_section}
-
+{title_block}
 SERP RESEARCH — match the winning shape:
 - Format: {research.format}
 - Target length: about {research.word_count_target} words (stay within ~20%).

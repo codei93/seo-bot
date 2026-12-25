@@ -112,7 +112,8 @@ Past that gate, the 6-stage pipeline (printed live):
                                        if search/every fetch fails)
   [4] write draft   generate_draft  → the model writes the article with the
                                        target keyword required in all four
-                                       placements: a distinct editorial title,
+                                       placements: a distinct editorial title
+                                       (or the exact `--title` when supplied),
                                        a 120-155 char meta description
                                        (front-loaded within ~110 chars), the
                                        tldr Quick answer first paragraph, and
@@ -516,6 +517,10 @@ python3 main.py --keyword "AliExpress electronics duty in Kenya" --provider AliE
 # With custom secondary keywords (comma-separated)
 python3 main.py --keyword "Electronics import duty in South Africa" --country ZA --category electronics --secondary-keywords "electronics VAT ZA,how much is duty on electronics in ZA,ZA customs electronics"
 
+# With a supplied exact editorial title (optional, repeatable, aligned by position with --keyword)
+python3 main.py --keyword "Kenya electronics duties 2026" --country KE \
+  --title "Kenya Electronics Duties 2026: Complete Import Guide"
+
 # Limit and dry-run (dry-run needs no API token and sends nothing)
 python3 main.py --limit 1 --keyword "Kenya electronics duties 2026" --country KE
 python3 main.py --dry-run --keyword "Kenya electronics duties 2026" --country KE
@@ -527,6 +532,13 @@ python3 main.py --keyword "Nigeria electronics duties 2026" --country Nigeria --
 python3 main.py --keyword "Kenya electronics duties 2026"  # error (no --country/--provider)
 python3 main.py --country KE         # error (no --keyword)
 ```
+
+`--title` is optional. When supplied, that exact title is used for the post
+(and its slug) instead of an LLM-generated headline; it must contain the
+primary keyword verbatim and must not be just the keyword itself. Titles are
+positionally aligned with `--keyword` without reuse: keywords past the last
+supplied title use an LLM-generated title, and more titles than keywords is an
+error.
 
 The bot sends each post to the site's endpoint, which saves it **unpublished**.
 The run prints the post's URL when the endpoint returns one; review it on the
