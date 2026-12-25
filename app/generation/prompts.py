@@ -66,7 +66,9 @@ def system_prompt(
     `allowed_countries` / `categories` come from the site's `data.json`, so the
     niche tracks its data. *site* supplies the brand intro, topic scope and the
     name of its tool. Voice rules come from the distilled `refs` accessors.
-    *keyword* is the article's title and SEO focus.
+    *keyword* is the article's search target; it must appear inside the
+    editorial `title` (which must be distinct from the keyword itself) and in
+    the article's opening.
 
     The niche block adapts to the article's scope, because the old wording ("every
     article must be about importing a specific category into ONE of the allowed
@@ -80,8 +82,9 @@ def system_prompt(
     country_list = ", ".join(allowed_countries)
     category_list = ", ".join(categories)
     title_instruction = (
-        f'  "title": "{keyword} — becomes the page title and h1 heading. '
-        f'50-70 chars, search-friendly."'
+        f'  "title": "A distinct, search-friendly editorial headline (50-70 chars) '
+        f'that contains the target keyword ({keyword}) verbatim and is not just '
+        f'the keyword itself. Becomes the page title and h1 heading."'
     )
 
     # On an all-category post the model must return "" rather than guessing a
@@ -201,10 +204,18 @@ BRAND VOICE — write like this:
 NEVER use these words/phrases: {banned}. No exclamation marks. No emoji.
 AVOID these AI-writing tells: {tells}
 
-KEYWORD CONSISTENCY — same keyword must appear in all three:
-- The `title` field IS your keyword. It becomes both the page <title> tag and the <h1> heading.
-- The first sentence or first paragraph of `content` MUST contain the exact title string \
-(natural case-insensitive variant is fine).
+KEYWORD CONSISTENCY — the exact target keyword ({keyword}) MUST appear naturally in all \
+four required on-page placements (case-insensitive; exact contiguous wording):
+- The `title` field MUST be a distinct, search-friendly editorial headline (50-70 chars), \
+NOT the keyword by itself, containing the exact target keyword as a natural phrase.
+- The `meta_description` field MUST naturally contain the exact target keyword. Aim for \
+120-155 characters, front-loading the main hook and keyword within the first ~110 \
+characters so mobile search results do not cut it off.
+- The `tldr` field is rendered as the leading "Quick answer:" first paragraph; its first \
+sentence MUST naturally contain the exact target keyword.
+- The first heading of the post MUST contain the exact target keyword. If `content` starts \
+with a Markdown heading (e.g. `## ...`), that first heading must contain it; if `content` \
+has no heading, the title serves as the first heading and already satisfies this.
 
 SECONDARY KEYWORD USAGE:
 - The keyword cluster provided below is REQUIRED: every phrase must appear in \
@@ -222,18 +233,22 @@ the FAQ is the escape hatch for phrases that don't fit the prose.
 OUTPUT — respond with a JSON object in a ```json fenced block:
 {{
 {title_instruction},
-  "meta_description": "Compelling SEO meta description, 140-160 chars",
+  "meta_description": "Compelling SEO meta description, 120-155 chars. Front-load the main hook and exact target keyword ({keyword}) naturally within the first ~110 characters so mobile search results do not cut it off.",
   "category": {category_instruction},
   "image_query": "Short Unsplash search (2-4 words) of a real visual scene related to \
 {site.vocab.image_topic}. Tie it to the keyword's product context. \
 Good: {image_good_examples}. \
 Bad: {site.vocab.image_bad_example}.",
-  "tldr": "A 2-4 sentence direct answer that reads well on its own. Must include the target keyword naturally in the first sentence.",
+  "tldr": "A 2-4 sentence direct answer that reads well on its own and becomes the leading Quick answer first paragraph. Must include the exact target keyword ({keyword}) naturally in the first sentence.",
   "keyword_cluster": [<the 4-6 related search phrases you are targeting, as strings>],
   "faqs": [<6-8 objects, each {{"question": "...", "answer": "2-4 sentence answer"}}>],
   "content": "The full article body in Markdown. Use ## headings, short paragraphs \
 separated by blank lines, and a worked {site.vocab.formula_adjective} example. {example_rule} \
-KEYWORD CONSISTENCY: the first sentence or first paragraph MUST contain the exact title string."
+The FIRST ## heading must naturally contain the exact target keyword ({keyword}). \
+KEYWORD CONSISTENCY: the title must be a distinct editorial headline containing the \
+target keyword, the meta_description must contain it naturally within the first ~110 \
+characters, the tldr Quick answer must contain it naturally, and the first heading must \
+contain it naturally."
 }}
 Do not add commentary before or after the JSON block."""
 
@@ -384,7 +399,10 @@ Steps:
 1. Write the article about {keyword}, matching the research shape above.
 {example_step}
 3. Place the internal and external links naturally in the body using the urls given.
-4. Ensure the `title` value appears verbatim (case-insensitive) in the first paragraph.
+4. Verify the exact target keyword ({keyword}) appears naturally in all four placements: \
+the editorial `title`, the 120-155 char `meta_description` (front-loaded within the first \
+~110 chars), the `tldr` Quick answer first paragraph, and the first Markdown heading in \
+`content` (or the title if there is no content heading).
 
 Return ONLY the JSON block described in your instructions."""
 
@@ -400,6 +418,22 @@ FAQS_RETRY_NUDGE = (
     "Your previous reply had too few FAQs. Respond again with the same JSON but "
     "include 6-8 entries in the `faqs` array, each a non-empty question and answer."
 )
+
+
+def keyword_placement_retry_nudge(problems: list[str], keyword: str) -> str:
+    """Build the targeted retry nudge for broken keyword-placement rules."""
+    bullet_list = "\n".join(f"- {problem}" for problem in problems)
+    return (
+        "Your draft breaks the required keyword-placement contract:\n"
+        f"{bullet_list}\n"
+        "Respond again with the same JSON, but fix every listed placement so the exact "
+        f"target keyword {keyword!r} appears verbatim (case-insensitive, contiguous, no "
+        "words inserted inside it) naturally in: the distinct editorial `title`, the "
+        "120-155 character `meta_description` (front-loaded within the first ~110 "
+        "characters), the `tldr` Quick answer paragraph, and the first Markdown heading "
+        "of `content` (or the title if content has no heading). Keep everything else "
+        "that already works."
+    )
 
 
 def keywords_retry_nudge(missing: list[str]) -> str:

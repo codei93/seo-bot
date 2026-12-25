@@ -156,21 +156,44 @@ def test_keyword_ledgers_are_isolated_between_the_two_real_sites():
 
 
 _DRAFT = {
-    "title": "Section 301 Tariffs on Electronics From China: What You'll Actually Pay",
-    "meta_description": "What duty, Section 301 tariffs, MPF, and HMF add to electronics imported from China.",
+    "title": "Section 301 Tariff on Electronics From China: What You'll Actually Pay",
+    "meta_description": (
+        "Section 301 tariff on electronics from China: what US importers pay in "
+        "duty, MPF and HMF, with a worked landed-cost example and clearance tips."
+    ),
     "content": (
-        "## Section 301 Tariffs on Electronics From China: What You'll Actually Pay\n\n"
+        "## Section 301 Tariff on Electronics From China: What You'll Actually Pay\n\n"
         + "word " * 950
     ),
     "category": "Electronics",
     "image_query": "cargo ship container port",
-    "tldr": "Electronics from China carry duty, a Section 301 tariff, MPF, and HMF.",
+    "tldr": (
+        "Section 301 tariff on electronics from China adds duty, MPF and HMF "
+        "to US imports."
+    ),
     "keyword_cluster": [
         "china electronics tariff", "section 301 electronics",
         "us import duty china electronics", "mpf hmf china",
     ],
     "faqs": [{"question": f"Q{i}?", "answer": f"A{i}."} for i in range(6)],
 }
+
+_ALIEXPRESS_DRAFT = dict(
+    _DRAFT,
+    title="Does AliExpress Charge Import Duty on US Orders in 2026?",
+    meta_description=(
+        "Does AliExpress charge import duty on US orders? See when customs fees, "
+        "Section 301 tariffs, MPF and HMF apply, plus a landed-cost example."
+    ),
+    content=(
+        "## Does AliExpress Charge Import Duty on US Orders in 2026?\n\n"
+        + "word " * 950
+    ),
+    tldr=(
+        "Does AliExpress charge import duty on US orders? Sometimes customs, "
+        "tariffs and fees apply on delivery."
+    ),
+)
 
 
 @pytest.fixture
@@ -196,6 +219,8 @@ def real_cleartariff_run(tmp_path, monkeypatch):
         if kw.get("stage") == "research":
             raise llm.LLMError("no search in tests")
         rec["prompts"].append(messages[0]["content"])
+        if "Does AliExpress charge import duty on US orders" in messages[0]["content"]:
+            return json.dumps(_ALIEXPRESS_DRAFT)
         return json.dumps(_DRAFT)
 
     def _post(url, json=None, headers=None, timeout=None):

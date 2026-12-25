@@ -32,12 +32,21 @@ from app.clients import llm
 from helpers import fixture_ref_locations, sample_raw
 
 _DRAFT = {
-    "title": "Import Duty on Electronics in Kenya",
-    "meta_description": "How duty and VAT apply to electronics imports into Kenya.",
-    "content": "## Intro\n\nElectronics imports into Kenya attract duty plus VAT.",
+    "title": "How to Calculate Kenya Electronics Duty in 2026",
+    "meta_description": (
+        "Kenya electronics duty explained: how import duty, VAT, excise and levy "
+        "apply to electronics, with a worked landed-cost example for 2026."
+    ),
+    "content": (
+        "## Kenya Electronics Duty\n\n"
+        "Kenya electronics duty applies to electronics imports into Kenya along with VAT."
+    ),
     "category": "Electronics",
     "image_query": "kenya electronics",
-    "tldr": "Electronics imports into Kenya attract duty plus VAT.",
+    "tldr": (
+        "Kenya electronics duty applies to electronics imports into Kenya, "
+        "alongside VAT and levy."
+    ),
     "keyword_cluster": ["a", "b", "c", "d"],
     "faqs": [{"question": f"Q{i}?", "answer": f"A{i}."} for i in range(6)],
 }
@@ -49,7 +58,10 @@ class _Resp:
     headers: dict = {}
 
     def json(self):
-        return {"id": "42", "url": "https://acme.test/blog/import-duty-on-electronics-in-kenya"}
+        return {
+            "id": "42",
+            "url": "https://acme.test/blog/how-to-calculate-kenya-electronics-duty-in-2026",
+        }
 
 
 @pytest.fixture
@@ -122,9 +134,10 @@ def test_a_post_for_another_site_flows_through_to_its_endpoint(run, capsys):
     assert body["author"] == "Acme Team"
     assert body["cover_image_url"] == "https://img.test/c.jpg"
     assert body["keyword"] == "Kenya electronics duty"
-    assert body["slug"] == "import-duty-on-electronics-in-kenya"
+    assert body["slug"] == "how-to-calculate-kenya-electronics-duty-in-2026"
     out = capsys.readouterr().out
-    assert "[LIVE] acme" in out and "https://acme.test/blog/import-duty-on-electronics-in-kenya" in out
+    assert "[LIVE] acme" in out
+    assert "https://acme.test/blog/how-to-calculate-kenya-electronics-duty-in-2026" in out
 
 
 def test_the_prompt_speaks_for_the_site_not_for_dutypricing(run):
@@ -331,7 +344,7 @@ def test_successful_research_surfaces_pages_read_and_reaches_the_writer(run, mon
 
 def test_thin_draft_reports_remaining_quality_issues_in_the_trace(run, capsys):
     """The existing short _DRAFT fixture has real issues (too short, no links,
-    title not in its own opening) — the trace must say so, not claim it's clean."""
+    keyword not in its own opening) — the trace must say so, not claim it's clean."""
     assert main_mod.main(_ARGS) == 0  # quality issues never block the run
     out = capsys.readouterr().out
     assert "quality issue(s) remain" in out
@@ -344,7 +357,7 @@ def test_clean_draft_shows_quality_checks_clean(run, monkeypatch, capsys):
         "[kenya](https://acme.test/c/ke) [KRA](https://www.kra.go.ke) "
         "[WTO](https://www.wto.org) [WCO](https://www.wcoomd.org)"
     )
-    lead = f"Import Duty on Electronics in Kenya is covered below. {links_md} "
+    lead = f"Kenya electronics duty is covered below. {links_md} "
     content = lead + " ".join(["word"] * 1150)
     clean_draft = dict(_DRAFT, content=content)
 

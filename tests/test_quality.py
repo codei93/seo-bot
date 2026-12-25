@@ -25,41 +25,76 @@ _GOOD_LINKS = LinkContext(
 )
 
 
-def _body(words: int, *, title_in_lead: bool = True, links: LinkContext = _GOOD_LINKS) -> str:
-    lead = "Import Duty on Electronics in Kenya is explained below. " if title_in_lead else "Here is the guide. "
+_KEYWORD = "Import Duty on Electronics in Kenya"
+_META = (
+    "Import Duty on Electronics in Kenya: see how duty, VAT, excise and levy "
+    "stack up, with a worked landed-cost example and practical clearance tips."
+)
+
+
+def _body(words: int, *, links: LinkContext = _GOOD_LINKS) -> str:
+    lead = f"{_KEYWORD} is explained below. "
     link_md = " ".join(f"[{l.suggested_anchor}]({l.url})" for l in (*links.internal, *links.external))
     filler = " ".join(["word"] * max(words - len((lead + link_md).split()), 0))
     return lead + link_md + " " + filler
 
 
-def _draft(content: str, title: str = "Import Duty on Electronics in Kenya") -> Draft:
+def _draft(
+    content: str,
+    title: str = "How Much Import Duty on Electronics in Kenya in 2026?",
+    *,
+    tldr: str = f"{_KEYWORD} is covered in this quick answer.",
+    meta_description: str = _META,
+) -> Draft:
     return Draft(
-        title=title, meta_description="m", content=content, category="Electronics",
-        image_query="q", faqs=({"question": "Q?", "answer": "A."},),
+        title=title, meta_description=meta_description, content=content,
+        category="Electronics", image_query="q", tldr=tldr,
+        faqs=({"question": "Q?", "answer": "A."},),
     )
 
 
-# ── check_title_in_lead ───────────────────────────────────────────────────────
+# ── check_keyword_in_quick_answer ────────────────────────────────────────────
 
 
-def test_title_in_lead_passes_when_present():
-    assert quality.check_title_in_lead(_body(1000), "Import Duty on Electronics in Kenya") is None
+def test_keyword_in_quick_answer_passes_when_present():
+    assert quality.check_keyword_in_quick_answer(f"{_KEYWORD} is covered here.", _KEYWORD) is None
 
 
-def test_title_in_lead_fails_when_absent():
-    issue = quality.check_title_in_lead(_body(1000, title_in_lead=False), "Import Duty on Electronics in Kenya")
-    assert issue is not None and "opening" in issue
+def test_keyword_in_quick_answer_fails_when_absent():
+    issue = quality.check_keyword_in_quick_answer("Customs charges apply on arrival.", _KEYWORD)
+    assert issue is not None and "Quick answer" in issue
 
 
-def test_title_in_lead_is_case_and_whitespace_insensitive():
-    content = "IMPORT   duty on electronics in kenya is covered here. " + "word " * 900
-    assert quality.check_title_in_lead(content, "Import Duty on Electronics in Kenya") is None
+def test_keyword_in_quick_answer_is_case_and_whitespace_insensitive():
+    tldr = "IMPORT   duty on electronics in kenya is covered here."
+    assert quality.check_keyword_in_quick_answer(tldr, _KEYWORD) is None
 
 
-def test_title_in_lead_only_checks_the_opening():
-    """A title buried at word 500 doesn't count as 'the opening'."""
-    content = "Unrelated opener. " + "filler " * 490 + "Import Duty on Electronics in Kenya."
-    assert quality.check_title_in_lead(content, "Import Duty on Electronics in Kenya") is not None
+def test_keyword_in_quick_answer_does_not_count_body_text():
+    """The published first paragraph is the Quick answer, not the later body."""
+    assert quality.check_keyword_in_quick_answer("Customs charges apply on arrival.", _KEYWORD) is not None
+
+
+# ── check_meta_description ────────────────────────────────────────────────────
+
+
+def test_meta_description_passes_target_length_and_frontload():
+    assert quality.check_meta_description(_META, _KEYWORD) == []
+
+
+def test_meta_description_flags_out_of_range_length():
+    issues = quality.check_meta_description(f"{_KEYWORD} is a short meta.", _KEYWORD)
+    assert any("120-155" in issue for issue in issues)
+
+
+def test_meta_description_flags_keyword_not_frontloaded():
+    long_prefix = (
+        "A detailed practical guide for importers covering many costs, rules, "
+        "paperwork and clearance steps before arrival. "
+    )
+    meta = long_prefix + _KEYWORD + " " + "x" * 40
+    issues = quality.check_meta_description(meta, _KEYWORD)
+    assert any("front-load" in issue for issue in issues)
 
 
 # ── check_banned_words ────────────────────────────────────────────────────────
@@ -165,7 +200,8 @@ def test_grounded_numbers_checks_sentence_by_sentence():
 def test_evaluate_clean_draft_has_no_issues():
     draft = _draft(_body(1200))
     issues = quality.evaluate(
-        draft, refs=_REFS, site=_SITE, link_ctx=_GOOD_LINKS,
+        draft, keyword=_KEYWORD,
+        refs=_REFS, site=_SITE, link_ctx=_GOOD_LINKS,
         word_count_target=1200, rate_lines=_RATE_LINES,
     )
     assert issues == ()
@@ -173,13 +209,18 @@ def test_evaluate_clean_draft_has_no_issues():
 
 def test_evaluate_collects_every_kind_of_issue():
     bad_content = "Here is the guide with 99% import duty. " + "unlock " * 5
-    draft = _draft(bad_content)
+    draft = _draft(
+        bad_content, tldr="Customs applies on arrival.",
+        meta_description=f"{_KEYWORD} is too short.",
+    )
     issues = quality.evaluate(
-        draft, refs=_REFS, site=_SITE, link_ctx=LinkContext(),
+        draft, keyword=_KEYWORD,
+        refs=_REFS, site=_SITE, link_ctx=LinkContext(),
         word_count_target=1200, rate_lines=_RATE_LINES,
     )
     joined = " | ".join(issues)
-    assert "opening" in joined          # title not in lead
+    assert "Quick answer" in joined     # keyword missing from tldr
+    assert "120-155" in joined          # meta description too short
     assert "unlock" in joined           # banned word
     assert "floor" in joined            # too short
     assert "internal link" in joined    # no links at all

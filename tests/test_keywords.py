@@ -28,6 +28,94 @@ def test_normalize_casefolds_and_collapses_whitespace():
     assert kw.normalize("  Do  You\nPay Tax ") == "do you pay tax"
 
 
+def test_title_keyword_problem_accepts_editorial_headline_with_keyword():
+    assert kw.title_keyword_problem(
+        "How to Calculate Kenya Electronics Duties 2026",
+        "kenya electronics duties",
+    ) is None
+
+
+def test_title_keyword_problem_ignores_case_and_whitespace():
+    assert kw.title_keyword_problem(
+        "HOW TO CALCULATE   Kenya\nElectronics Duties",
+        "kenya electronics duties",
+    ) is None
+
+
+def test_title_keyword_problem_requires_contiguous_keyword_phrase():
+    assert kw.title_keyword_problem(
+        "How to Calculate Kenya Import Electronics Duties",
+        "kenya electronics duties",
+    ) is not None
+
+
+def test_title_keyword_problem_rejects_title_equal_to_keyword():
+    issue = kw.title_keyword_problem(
+        "Kenya Electronics Duties",
+        "kenya electronics duties",
+    )
+    assert issue is not None and "distinct editorial headline" in issue
+
+
+def test_title_keyword_problem_rejects_title_missing_keyword():
+    issue = kw.title_keyword_problem(
+        "How Much Tax on Electronics in Kenya?",
+        "kenya electronics duties",
+    )
+    assert issue is not None and "must contain the target keyword" in issue
+
+
+def test_title_keyword_problem_empty_keyword_is_noop():
+    assert kw.title_keyword_problem("Any title", "  ") is None
+
+
+def test_meta_description_keyword_problem_requires_keyword():
+    assert kw.meta_description_keyword_problem(
+        "Kenya electronics duties: calculate duty, VAT and levy before you import.",
+        "kenya electronics duties",
+    ) is None
+    issue = kw.meta_description_keyword_problem("A guide to importing goods.", "kenya electronics duties")
+    assert issue is not None and "must contain the target keyword" in issue
+
+
+def test_quick_answer_keyword_problem_requires_keyword():
+    assert kw.quick_answer_keyword_problem(
+        "Kenya electronics duties depend on duty, VAT and levy.", "kenya electronics duties"
+    ) is None
+    issue = kw.quick_answer_keyword_problem("Customs charges apply on arrival.", "kenya electronics duties")
+    assert issue is not None and "Quick answer" in issue
+
+
+def test_first_markdown_heading_ignores_code_fences():
+    content = "```\n## Not a heading\n```\n\n## Real Heading\n\nBody."
+    assert kw.first_markdown_heading(content) == "Real Heading"
+
+
+def test_first_heading_keyword_problem_checks_first_content_heading():
+    assert kw.first_heading_keyword_problem(
+        "## Kenya Electronics Duties\n\nBody.", "kenya electronics duties"
+    ) is None
+    issue = kw.first_heading_keyword_problem(
+        "## Introduction\n\nBody mentions kenya electronics duties later.", "kenya electronics duties"
+    )
+    assert issue is not None and "first heading" in issue
+
+
+def test_first_heading_keyword_problem_allows_title_when_no_heading():
+    assert kw.first_heading_keyword_problem("Plain body text.", "kenya electronics duties") is None
+
+
+def test_keyword_placement_problems_collects_all_four_surfaces():
+    problems = kw.keyword_placement_problems(
+        title="Kenya Electronics Duties",
+        meta_description="Kenya electronics duties explained for importers.",
+        tldr="Kenya electronics duties apply on arrival.",
+        content="## Introduction\n\nBody.",
+        keyword="kenya electronics duties",
+    )
+    assert len(problems) == 2  # title equals keyword + first heading missing it
+
+
 def test_missing_keywords_finds_absent_phrase():
     missing = kw.missing_keywords(
         "Body about import duty.", "", (), ["import duty", "customs value"]
@@ -108,13 +196,21 @@ def test_count_present_empty_phrases_is_zero():
 # ── _to_draft keyword gate ───────────────────────────────────────────────────
 
 _FAQS = [{"question": f"Q{i}?", "answer": f"A{i}."} for i in range(6)]
+_KEYWORD = "Import Duty on Electronics in Kenya"
 _VALID = {
-    "title": "Import Duty on Electronics in Kenya",
-    "meta_description": "How duty, VAT and RDL apply to electronics imports into Kenya.",
-    "content": "## Intro\n\nThis article covers do you pay import tax naturally.",
+    "title": "How Much Import Duty on Electronics in Kenya in 2026?",
+    "meta_description": (
+        "Import Duty on Electronics in Kenya: see how duty, VAT, excise and levy "
+        "stack up, with a worked landed-cost example and practical clearance tips."
+    ),
+    "content": (
+        "## Import Duty on Electronics in Kenya\n\n"
+        "Import Duty on Electronics in Kenya is covered here, including whether "
+        "do you pay import tax naturally."
+    ),
     "category": "Electronics",
     "image_query": "kenya electronics",
-    "tldr": "Electronics imports into Kenya attract duty plus VAT.",
+    "tldr": "Import Duty on Electronics in Kenya depends on duty, VAT and other charges.",
     "keyword_cluster": ["a", "b", "c", "d"],
     "faqs": _FAQS,
 }
@@ -129,6 +225,37 @@ def test_to_draft_raises_keyword_shortfall_when_absent():
 def test_to_draft_passes_when_all_keywords_present():
     draft = writer._to_draft(dict(_VALID), required_keywords=("do you pay import tax",))
     assert draft.title == _VALID["title"]
+
+
+def test_to_draft_passes_with_distinct_editorial_title_containing_keyword():
+    draft = writer._to_draft(dict(_VALID), keyword=_KEYWORD)
+    assert draft.title == _VALID["title"]
+
+
+def test_to_draft_raises_title_shortfall_when_keyword_missing_from_title():
+    with pytest.raises(writer.KeywordPlacementShortfall, match="must contain the target keyword"):
+        writer._to_draft(dict(_VALID), keyword="customs clearance Kenya")
+
+
+def test_to_draft_raises_title_shortfall_when_title_equals_keyword():
+    obj = dict(_VALID, title=_KEYWORD)
+    with pytest.raises(writer.KeywordPlacementShortfall, match="distinct editorial headline"):
+        writer._to_draft(obj, keyword=_KEYWORD)
+
+
+def test_to_draft_raises_placement_shortfall_for_meta_quick_answer_and_heading():
+    obj = dict(
+        _VALID,
+        meta_description="A guide to importing goods into Kenya.",
+        tldr="Customs charges apply on arrival.",
+        content="## Introduction\n\nBody.",
+    )
+    with pytest.raises(writer.KeywordPlacementShortfall) as exc:
+        writer._to_draft(obj, keyword=_KEYWORD)
+    joined = " ".join(exc.value.problems)
+    assert "meta_description" in joined
+    assert "Quick answer" in joined
+    assert "first heading" in joined
 
 
 # ── generate_draft end-to-end guarantee (mocked model) ───────────────────────
@@ -167,7 +294,7 @@ def test_generate_draft_backfills_persistently_missing_keyword(monkeypatch):
 
     draft, _issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        site=_SITE, category="Electronics", keyword="Import Duty on Electronics in Kenya",
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
         research=_research(), cluster=list(required),
         links=LinkContext(), refs=_REFS,
         required_keywords=required,
@@ -186,7 +313,7 @@ def test_generate_draft_no_backfill_when_model_complies(monkeypatch):
 
     draft, _issues = writer.generate_draft(
         None, _ctx(), ["Electronics"],
-        site=_SITE, category="Electronics", keyword="Import Duty on Electronics in Kenya",
+        site=_SITE, category="Electronics", keyword=_KEYWORD,
         research=_research(), cluster=list(required),
         links=LinkContext(), refs=_REFS,
         required_keywords=required,

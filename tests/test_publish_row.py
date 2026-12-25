@@ -25,19 +25,19 @@ _DRAFT = Draft(
 
 
 def test_compose_body_prepends_tldr_blockquote():
-    body = _compose_body(_DRAFT)
-    # Keyword (title) was injected because tldr didn't contain it
+    body = _compose_body(_DRAFT, "Kenya electronics duty")
+    # Target keyword was injected because tldr didn't contain it
     assert body.startswith(
-        "> **Quick answer:** Import Duty on Electronics in Kenya — electronics "
+        "> **Quick answer:** Kenya electronics duty — electronics "
         "imports attract duty plus VAT."
     )
     assert "Body paragraph one." in body
 
 
 def test_compose_body_injects_keyword_when_missing():
-    """When the tldr omits the keyword, it is prepended to the first sentence."""
-    body = _compose_body(_DRAFT)
-    assert "> **Quick answer:** Import Duty on Electronics in Kenya — electronics" in body
+    """When the tldr omits the keyword, the target keyword is prepended."""
+    body = _compose_body(_DRAFT, "Kenya electronics duty")
+    assert "> **Quick answer:** Kenya electronics duty — electronics" in body
 
 
 def test_compose_body_skips_injection_when_keyword_present():
@@ -46,10 +46,10 @@ def test_compose_body_skips_injection_when_keyword_present():
         title="Electronics Duty Kenya",
         meta_description="m", content="## Intro\n\nBody.",
         category="Electronics", image_query="q",
-        tldr="Electronics Duty Kenya — here is the full guide.",
+        tldr="Kenya electronics duty — here is the full guide.",
     )
-    body = _compose_body(draft)
-    assert body.startswith("> **Quick answer:** Electronics Duty Kenya —")
+    body = _compose_body(draft, "Kenya electronics duty")
+    assert body.startswith("> **Quick answer:** Kenya electronics duty —")
 
 
 def test_compose_body_no_double_tldr():
@@ -58,7 +58,7 @@ def test_compose_body_no_double_tldr():
         title="t", meta_description="m", content="> **Quick answer:** already here\n\nBody.",
         category="Electronics", image_query="q", tldr="something",
     )
-    body = _compose_body(draft)
+    body = _compose_body(draft, "kw")
     assert body.count("**Quick answer:**") == 1
 
 
@@ -67,7 +67,7 @@ def test_compose_body_skips_when_no_tldr():
         title="t", meta_description="m", content="Just a body.",
         category="Electronics", image_query="q",
     )
-    assert _compose_body(draft) == "Just a body."
+    assert _compose_body(draft, "kw") == "Just a body."
 
 
 def _payload(draft):

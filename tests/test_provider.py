@@ -253,8 +253,11 @@ def test_user_prompt_country_scoped_still_injects_rates():
 # ── Draft parsing ────────────────────────────────────────────────────────────
 
 _DRAFT_OBJ = {
-    "title": "Does AliExpress Charge Import Duty",
-    "meta_description": "A guide to AliExpress duties.",
+    "title": "Does AliExpress Charge Import Duty in 2026?",
+    "meta_description": (
+        "Does AliExpress charge import duty? See when customs fees, VAT and "
+        "courier handling charges apply to US orders, plus how to estimate your total."
+    ),
     "content": "Does AliExpress charge import duty? Here is the answer.",
     "category": "",
     "image_query": "customs inspection cargo",
@@ -304,7 +307,8 @@ def test_generate_draft_provider_only_prompt_has_no_rates(monkeypatch):
     ctx = ArticleContext(country=None, rate_lines=[], category_names=["Electronics"], provider=_ALI)
     writer.generate_draft(
         None, ctx, ["Electronics"],
-        site=_SITE, category=None, keyword="kw", research=_RESEARCH, cluster=["a"],
+        site=_SITE, category=None, keyword="Does AliExpress charge import duty",
+        research=_RESEARCH, cluster=["a"],
         links=LinkContext(), refs=_REFS, all_countries=("Kenya",),
     )
     prompt = seen["prompt"]

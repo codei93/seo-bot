@@ -3,7 +3,7 @@
 Everything `writer.generate_draft` checks today is *structural* — valid JSON,
 the hard fields present, enough FAQs, the required keywords present somewhere
 in the body. None of that checks whether the finished article is actually
-*good*: on-topic in its opening line, free of invented numbers, not thin next
+*good*: on-topic in its Quick answer, free of invented numbers, not thin next
 to what it's trying to outrank, not using a word the site's voice forbids.
 
 `evaluate` runs those checks against an already-structurally-valid `Draft` and
@@ -36,7 +36,12 @@ MAX_FIX_ATTEMPTS = 2
 _LENGTH_MIN_RATIO = 0.8
 _LENGTH_MAX_RATIO = 1.5
 
-_LEAD_CHARS = 400  # how much of the body counts as "the opening"
+# Meta description target: roughly 120-155 characters, with the main hook and
+# keyword front-loaded in the first ~110 so mobile search snippets don't cut it.
+_META_MIN_CHARS = 120
+_META_MAX_CHARS = 155
+_META_FRONTLOAD_CHARS = 110
+
 _PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 
@@ -53,14 +58,34 @@ def _contains_whole_word(haystack: str, word: str) -> bool:
     return re.search(rf"\b{re.escape(word)}\b", haystack, re.IGNORECASE) is not None
 
 
-def check_title_in_lead(content: str, title: str) -> str | None:
-    """The exact title must appear in the opening — the contract already asks
-    for this (`prompts.py`'s KEYWORD CONSISTENCY line); this is what checks it
-    actually happened."""
-    lead = content[:_LEAD_CHARS]
-    if title and _normalize(title) not in _normalize(lead):
-        return f"The title {title!r} does not appear in the article's opening."
+def check_keyword_in_quick_answer(tldr: str, keyword: str) -> str | None:
+    """The target keyword must appear in the leading Quick answer paragraph."""
+    if keyword and _normalize(keyword) not in _normalize(tldr):
+        return (
+            f"The target keyword {keyword!r} does not appear in the Quick answer "
+            "(tldr) paragraph."
+        )
     return None
+
+
+def check_meta_description(meta_description: str, keyword: str) -> list[str]:
+    """Advisory checks for meta-description length and mobile front-loading."""
+    issues: list[str] = []
+    length = len(meta_description.strip())
+    if not (_META_MIN_CHARS <= length <= _META_MAX_CHARS):
+        issues.append(
+            f"Meta description should be {_META_MIN_CHARS}-{_META_MAX_CHARS} "
+            f"characters (currently {length})."
+        )
+    if keyword:
+        front = meta_description.strip()[:_META_FRONTLOAD_CHARS]
+        if _normalize(keyword) not in _normalize(front):
+            issues.append(
+                f"Meta description should front-load the target keyword {keyword!r} "
+                f"within the first ~{_META_FRONTLOAD_CHARS} characters so mobile "
+                "search results do not cut it off."
+            )
+    return issues
 
 
 def check_banned_words(content: str, refs: Refs) -> list[str]:
@@ -138,6 +163,7 @@ def check_grounded_numbers(
 def evaluate(
     draft: Draft,
     *,
+    keyword: str,
     refs: Refs,
     site: Site,
     link_ctx: LinkContext,
@@ -147,9 +173,10 @@ def evaluate(
     """Run every quality check against *draft* and return the issues found."""
     issues: list[str] = []
 
-    lead_issue = check_title_in_lead(draft.content, draft.title)
-    if lead_issue:
-        issues.append(lead_issue)
+    quick_issue = check_keyword_in_quick_answer(draft.tldr, keyword)
+    if quick_issue:
+        issues.append(quick_issue)
+    issues.extend(check_meta_description(draft.meta_description, keyword))
 
     issues += check_banned_words(draft.content, refs)
 

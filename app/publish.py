@@ -57,7 +57,7 @@ def _read_time(content: str) -> int:
     return max(1, round(words / _WORDS_PER_MINUTE))
 
 
-def _compose_body(draft: Draft) -> str:
+def _compose_body(draft: Draft, keyword: str) -> str:
     """Prepend the TL;DR as a leading blockquote so it renders with no client change.
 
     Folding the TL;DR into `content` as a `> **Quick answer:**` block means a site
@@ -65,18 +65,17 @@ def _compose_body(draft: Draft) -> str:
     that would rather render it themselves). If the body already opens with the
     TL;DR (some models echo it), don't double it.
 
-    If the target keyword (``draft.title``) is absent from the tldr it is
-    prepended to the first sentence so the quick answer always leads with the
-    keyword.
+    If the target *keyword* is absent from the tldr it is prepended to the
+    first sentence so the quick answer always leads with the keyword.
     """
     body = draft.content.strip()
     if not draft.tldr or "**Quick answer:**" in body[:200]:
         return body
 
     tldr = draft.tldr.strip()
-    kw = draft.title.strip()
-    if kw and kw.lower() not in tldr.lower():
-        tldr = f"{kw} — {tldr[0].lower() + tldr[1:]}"
+    kw = keyword.strip()
+    if kw and normalize(kw) not in normalize(tldr):
+        tldr = f"{kw} — {tldr[0].lower() + tldr[1:]}" if tldr else kw
 
     return f"> **Quick answer:** {tldr}\n\n{body}"
 
@@ -123,7 +122,7 @@ def build_payload(
     records. There is deliberately no publish flag — posts always arrive as
     drafts.
     """
-    body = _compose_body(draft)
+    body = _compose_body(draft, keyword)
     scope: dict[str, str] = {}
     if country is not None:
         scope["country"] = country.id

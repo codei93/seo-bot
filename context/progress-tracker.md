@@ -7,15 +7,20 @@ immediately know what is done, what is in progress, and what comes next.
 
 ## Current Status
 
-**Phase:** Merged site asset folder rename (`sites` -> `uploads`)
-**Branch:** `develop`
-**Last completed:** Merged `feat/site-profiles-api-publish` into `develop`,
-renaming `sites/` to `uploads/` with updated references across README, CLI
-help/docstrings, tests, and context docs; preserved the tracked DutyPricing
-facts snapshot at `uploads/dutypricing/data.json` and updated the local
-database paths for existing site rows.
+**Phase:** Editorial title keyword contract (`feat/editorial-title-keyword`)
+**Branch:** `feat/editorial-title-keyword`
+**Last completed:** Implemented and verified the hard keyword-placement
+contract for all generated blogs: the exact target keyword
+(case-insensitive contiguous match) must appear naturally in the distinct
+editorial title (not just the keyword), the 120-155 character meta description
+(front-loaded within ~110 chars), the `tldr` Quick answer first paragraph, and
+the first Markdown heading of the post (or title when content has no heading).
+Violations retry with one targeted nudge naming every issue and fail the
+keyword after 3 attempts. Quality checks now cover Quick answer keyword
+presence plus meta length/front-loading advisories. Prompts, writer, publish
+Quick answer fallback, tests, README, and context docs updated.
 
-**Next:** Record new feature work in this tracker as it starts.
+**Next:** Merge `feat/editorial-title-keyword` into `develop`.
 
 ---
 
@@ -36,6 +41,7 @@ database paths for existing site rows.
 | Project-level agent context and installed skills | Done | `AGENTS.md`, `context/`, `.agents/skills/`, `skills-lock.json`, `README.md` |
 | Site asset folder renamed from `sites` to `uploads` | Done | `uploads/`, `README.md`, `app/seed_site.py`, `main.py`, `tests/`, `context/` |
 | `.env.example` documents the working free OpenRouter provider fallback chain | Done | `.env.example` |
+| Hard keyword-placement contract across title, meta description, Quick answer, and first heading with targeted retries and meta/Quick answer quality checks | Done | `app/generation/{prompts,writer,keywords,quality}.py`, `app/publish.py`, `README.md`, `tests/`, `context/` |
 
 ---
 
@@ -65,7 +71,7 @@ database paths for existing site rows.
 
 Offline test suite covers the pipeline, database layer, providers, quality
 checks, research, publishing contract, and both real site profiles without
-network or MySQL. Latest baseline: `318 passed`. There is no frontend build or
+network or MySQL. Latest baseline: `341 passed`. There is no frontend build or
 lint step.
 
 ---

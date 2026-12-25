@@ -110,23 +110,35 @@ Past that gate, the 6-stage pipeline (printed live):
                                        paa_questions, gap, pages_read}
                                        (deterministic fallback, pages_read=0,
                                        if search/every fetch fails)
-  [4] write draft   generate_draft  → the model writes the article: title, meta,
-                                       content, tldr, keyword_cluster, faqs[6-8],
-                                       grounded in the site's facts + brand voice,
-                                       then auto-fixed against quality.evaluate
-                                       (facts grounding, keyword in the opening,
-                                       banned words, length, link counts) for up
-                                       to quality.MAX_FIX_ATTEMPTS extra turns
+  [4] write draft   generate_draft  → the model writes the article with the
+                                       target keyword required in all four
+                                       placements: a distinct editorial title,
+                                       a 120-155 char meta description
+                                       (front-loaded within ~110 chars), the
+                                       tldr Quick answer first paragraph, and
+                                       the first heading; plus content,
+                                       keyword_cluster, faqs[6-8], grounded in
+                                       the site's facts + brand voice, then
+                                       auto-fixed against quality.evaluate
+                                       (facts grounding, Quick answer keyword,
+                                       meta length/front-loading, banned words,
+                                       length, link counts) for up to
+                                       quality.MAX_FIX_ATTEMPTS extra turns.
+                                       Broken keyword placements retry with one
+                                       targeted nudge naming every issue and
+                                       fail that keyword after 3 attempts
   [5] cover image   fetch_cover     → Unsplash hero for the draft's image_query
   [6] publish       publish_draft   → validate, fold TL;DR into the body, POST to
                                        the site's API (always a draft)
 ```
 
 **The draft is graded before it's sent, not just generated.** Once a
-structurally valid draft exists, `app/generation/quality.py` runs five checks
-that have nothing to do with JSON shape: does the exact title appear in the
-article's opening (the prompt already demands this; this is what verifies it
-happened); any word from the site's own banned-word list; is the body within
+structurally valid draft exists, `app/generation/quality.py` runs checks that
+have nothing to do with JSON shape: does the target keyword appear in the
+leading Quick answer (the prompt already demands this; this verifies it
+happened); is the meta description within roughly 120-155 characters and is
+the keyword front-loaded within the first ~110 characters for mobile snippets;
+any word from the site's own banned-word list; is the body within
 80%-150% of the researched target length (a floor tighter than the ceiling,
 since thin is the bigger ranking risk); enough internal/external links;
 and — only when real rates were supplied — does any sentence mentioning a
@@ -138,7 +150,16 @@ clean draft costs nothing extra — the checks only ever add calls when
 something is actually wrong. Nothing here blocks the run: a draft that's still
 imperfect after its fix attempts is still sent, with what's wrong listed in the
 trace, because the review step before publishing is a human reading the
-draft, not this check.
+draft, not this check. Keyword placement is separate and hard: the exact
+target keyword (case-insensitive contiguous phrase) must appear naturally in
+the `title` (a distinct editorial headline, not just the keyword), the
+`meta_description`, the `tldr` Quick answer first paragraph, and the first
+heading of the post (the first Markdown heading in `content`, or the title
+when content has no heading). The writer retries with one targeted nudge
+listing every broken placement and fails the keyword after 3 attempts rather
+than publishing an off-contract draft. When publishing, the TL;DR is folded
+into `> **Quick answer:** ...` and the target keyword — not the title — is used
+as the deterministic fallback if the model omitted it.
 
 **Research reads real competitor pages, not just snippets.** The agent is told
 to open the top 1-5 organic results with `web_fetch` and report back two
