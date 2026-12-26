@@ -12,7 +12,7 @@ SEO Bot is a Python application with four boundaries:
 - **Site-supplied content** — the facts file (`about_file_path`) and markdown
   reference files, each stored as a local path or HTTP(S) URL.
 - **External services** — LLM/agent providers for research and writing,
-  Unsplash for cover images, and the target site's draft API.
+  Unsplash for cover images, and the target site's blog-post API.
 
 There is no web server, frontend, scheduler, or background worker in this
 repository.
@@ -35,7 +35,7 @@ app/
   facts.py                 Parses and validates schema-1 facts JSON
   remote_file.py           Local-path vs HTTP(S) file reader
   ledger.py                Keyword conflict checks and confirmed-use recording
-  publish.py               Draft payload assembly and site API HTTP delivery
+  publish.py               Draft/published payload assembly and API delivery
   seed_site.py             Upserts site/reference rows from seed files
   clients/
     llm.py                 Provider-agnostic LLM client + fallback chains
@@ -70,7 +70,7 @@ Config.load()
        writer.generate_draft(...)                 LLM write/retry/auto-fix
        quality.evaluate(...)                      graded inside writer loop
        unsplash.fetch_cover(...)                  optional image URL
-       publish.publish_draft(...)                 POST draft to site API
+       publish.publish_draft(...)                 POST draft (or published) to API
        ledger.record(...)                         only after confirmed save
 ```
 
@@ -119,9 +119,11 @@ site API confirms a new post.
 
 The bot has no target-site database credentials. `app/publish.py` POSTs JSON to
 the site's `api_url` (overridable by `<SLUG>_API_URL`) with
-`Authorization: Bearer <sites.api_token>`, an idempotency key, and a draft
-payload. The site maps `scope` entity keys to its own records and must store the
-post unpublished. The request/response contract is summarized in
+`Authorization: Bearer <sites.api_token>`, an idempotency key, and a payload
+that omits `is_published` for drafts. With `--publish`, it adds
+`"is_published": true`; the site maps `scope` entity keys to its own records and
+either stores an unpublished draft or publishes with a server-generated
+timestamp. The request/response contract is summarized in
 `context/project-overview.md`, `context/library-docs.md`, and the README.
 
 ## Configuration and Providers

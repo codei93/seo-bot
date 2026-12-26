@@ -43,7 +43,9 @@ This is the most important architectural rule:
 - Keep the keyword ledger gate before any cluster, research, model call, or
   publish request. Record keywords only after a confirmed save, never after a
   dry-run, rejection, or failure.
-- Posts are always drafts. Do not add a publish flag or live-publish path.
+- Posts default to drafts; omit `is_published` unless the operator explicitly
+  passes `--publish`. A supplied publish flag must be boolean, and publication
+  timestamps must always be server-generated.
 - The bot must not write directly to a target site's database. Use the site API
   contract in `context/architecture.md` and the README.
 

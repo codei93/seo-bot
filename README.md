@@ -1,7 +1,8 @@
 # SEO Bot
 
-A Python bot that writes SEO blog drafts for one or more sites and sends them to
-each site's own API as **drafts** for human review. It was built for
+A Python bot that writes SEO blog posts for one or more sites and sends them to
+each site's own API as **drafts by default** for human review, or as published
+posts with an explicit `--publish`. It was built for
 DutyPricing (import-tax articles for African markets); everything specific to
 a site is a row in the bot's own database, so adding a site is adding rows —
 not changing code.
@@ -12,7 +13,8 @@ pages with an **OpenClaw agent** (`web_search` + `web_fetch`), and writes a
 voice-matched article grounded in the
 site's **own facts** (its facts file — see *Sites* below) — with a TL;DR, a
 keyword cluster, and a 6–8 entry FAQ. It pulls a cover image from **Unsplash**
-and POSTs the result to the site's API endpoint, which saves it unpublished.
+and POSTs the result to the site's API endpoint, which saves it unpublished by
+default. Pass `--publish` to submit the generated posts as published instead.
 
 You choose the keywords (for example from Google Keyword Planner and Search
 Console) and say what each post is about:
@@ -130,7 +132,8 @@ Past that gate, the 6-stage pipeline (printed live):
                                        fail that keyword after 3 attempts
   [5] cover image   fetch_cover     → Unsplash hero for the draft's image_query
   [6] publish       publish_draft   → validate, fold TL;DR into the body, POST to
-                                       the site's API (always a draft)
+                                       the site's API (draft by default;
+                                       `--publish` sends is_published: true)
 ```
 
 **The draft is graded before it's sent, not just generated.** Once a
@@ -208,9 +211,11 @@ has no country page to link to, so its related links come from other posts
 about the same provider, and its external sources are the `## Global`
 allow-list entries rather than one country's revenue authority.
 
-**Drafts only.** The payload has no publish flag and the endpoint must save the
-post unpublished, so a bug in the bot can never put a post live. Publishing
-happens on the site, after review.
+**Drafts by default.** The payload omits any publish flag unless `--publish` is
+explicitly passed; supporting endpoints must save omitted/`false` as an
+unpublished draft. With `--publish`, the payload includes `"is_published": true`
+and DutyPricing publishes immediately with a server-generated timestamp. This
+bypasses human review, so use it only when that is intended.
 
 **No keyword is ever written twice, in either role.** The `keywords` table
 (in the bot's own database) is one flat table — one row per keyword, tagged
@@ -491,7 +496,7 @@ DutyPricing's facts file is generated/maintained outside this bot. A tracked
 snapshot lives at `uploads/dutypricing/data.json` and is pointed to by the site's
 `about_file_path`; refresh and commit it whenever rates change or new posts go
 live (the bot warns when the file is over 30 days old). DutyPricing's site must
-also expose the draft API endpoint described in `context/architecture.md`,
+also expose the blog-post API endpoint described in `context/architecture.md`,
 including the `faqs jsonb` column on `blog_posts` that it stores each post's FAQ
 in.
 
@@ -521,6 +526,9 @@ python3 main.py --keyword "Electronics import duty in South Africa" --country ZA
 python3 main.py --keyword "Kenya electronics duties 2026" --country KE \
   --title "Kenya Electronics Duties 2026: Complete Import Guide"
 
+# Submit immediately as published instead of draft (applies to every post in the run)
+python3 main.py --publish --keyword "Kenya electronics duties 2026" --country KE
+
 # Limit and dry-run (dry-run needs no API token and sends nothing)
 python3 main.py --limit 1 --keyword "Kenya electronics duties 2026" --country KE
 python3 main.py --dry-run --keyword "Kenya electronics duties 2026" --country KE
@@ -540,16 +548,18 @@ positionally aligned with `--keyword` without reuse: keywords past the last
 supplied title use an LLM-generated title, and more titles than keywords is an
 error.
 
-The bot sends each post to the site's endpoint, which saves it **unpublished**.
-The run prints the post's URL when the endpoint returns one; review it on the
-site and publish it there. A `409` from the endpoint (that slug already exists)
-is reported as a skip, not an error.
+By default the bot sends each post to the site's endpoint, which saves it
+**unpublished**. Pass `--publish` to send `"is_published": true` on every live
+post in the run; supporting endpoints publish it immediately. The run prints
+the post's URL when the endpoint returns one. A `409` from the endpoint (that
+slug already exists) is reported as a skip, not an error, and does not upgrade
+an existing draft to published.
 
 > **Changed in this version:** the old keyword queue (`seo_keywords`, "DB
-> mode") and the `--publish` flag are gone. Keywords now come from you on the
-> command line, posts always arrive as drafts, and every keyword (primary and
-> secondary) is checked against the site's own ledger before anything runs —
-> see *Keyword ledger* above.
+> mode") is gone. Keywords now come from you on the command line, posts default
+> to drafts (with `--publish` available as an explicit override), and every
+> keyword (primary and secondary) is checked against the site's own ledger
+> before anything runs — see *Keyword ledger* above.
 
 ---
 
@@ -607,5 +617,5 @@ For an end-to-end check without sending anything:
 python3 main.py --dry-run --keyword "Kenya electronics import duty 2026" --country KE
 ```
 
-The dry-run prints the full 6-stage trace plus the draft's title, TL;DR, cluster,
-FAQ questions, and link counts.
+The dry-run prints the full 6-stage trace plus the intended status
+(`draft`/`published`), title, TL;DR, cluster, FAQ questions, and link counts.
