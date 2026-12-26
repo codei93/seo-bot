@@ -53,8 +53,8 @@ def test_resolve_category_returns_none_for_unknown():
     assert _resolve_category("Jewelry", _CATEGORIES) is None
 
 
-def test_payload_never_carries_a_publish_flag():
-    """Posts always arrive as drafts: nothing in the payload can ask for live."""
+def test_payload_omits_publish_flag_by_default():
+    """Default runs stay drafts: nothing in the payload asks for live."""
     payload = _payload(_CATEGORIES[0], "https://img")
     for key in ("is_published", "published_at", "publish", "status"):
         assert key not in payload
@@ -62,6 +62,15 @@ def test_payload_never_carries_a_publish_flag():
     assert payload["author"] == "DutyBridge"
     # Database ids are the site's business; the bot sends keys only.
     assert "id" not in payload and "country_id" not in payload
+
+
+def test_payload_can_explicitly_request_immediate_publication():
+    payload = build_payload(
+        _DRAFT, _SITE, country=_COUNTRY, category=_CATEGORIES[0], provider=None,
+        cover_url=None, keyword="kw", published=True,
+    )
+    assert payload["is_published"] is True
+    assert "published_at" not in payload  # timestamp is always server-generated
 
 
 def test_payload_scope_uses_entity_keys():

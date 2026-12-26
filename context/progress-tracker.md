@@ -7,20 +7,19 @@ immediately know what is done, what is in progress, and what comes next.
 
 ## Current Status
 
-**Phase:** Editorial title keyword contract (`feat/editorial-title-keyword`)
-**Branch:** `feat/editorial-title-keyword`
-**Last completed:** Implemented the hard keyword-placement contract plus
-optional exact editorial title overrides. Generated posts still require the
-target keyword (case-insensitive contiguous match) in the distinct editorial
-title, 120-155 character meta description (front-loaded within ~110 chars),
-`tldr` Quick answer first paragraph, and first Markdown heading. `--title` is
-optional, repeatable, and positionally aligned with `--keyword`: supplied
-titles are validated before the ledger/model, override the model's title, and
-survive retries, keyword backfill, and quality-fix rounds; missing titles keep
-the LLM-generated path. Prompts, writer, CLI, models, tests, README, and
-context docs updated.
+**Phase:** Optional published submissions (`feat/optional-published-posts`)
+**Branch:** `feat/optional-published-posts`
+**Last completed:** Added optional `--publish` CLI support. Runs remain drafts
+by default and omit `is_published` from the API payload; `--publish` sends
+`"is_published": true` on every actual live post. Dry-run still sends nothing
+and previews the intended published status. DutyPricing's `POST /api/blog-posts`
+accepts optional boolean `is_published`, validates it through Zod, preserves
+draft behavior when omitted/false, and publishes with a server-generated
+`published_at` when true. Duplicate slugs remain 409 with no auto-upgrade from
+draft to published. Docs, tests, and context updated.
 
-**Next:** Commit verified changes on `feat/editorial-title-keyword`.
+**Next:** Verify and commit changes on `feat/optional-published-posts` (and the
+matching DutyPricing branch).
 
 ---
 
@@ -43,6 +42,7 @@ context docs updated.
 | `.env.example` documents the working free OpenRouter provider fallback chain | Done | `.env.example` |
 | Hard keyword-placement contract across title, meta description, Quick answer, and first heading with targeted retries and meta/Quick answer quality checks | Done | `app/generation/{prompts,writer,keywords,quality}.py`, `app/publish.py`, `README.md`, `tests/`, `context/` |
 | Optional exact editorial title override via repeatable `--title`, with preflight validation and propagation through retries/backfill/quality fixes | Done | `main.py`, `app/models.py`, `app/generation/{prompts,writer}.py`, `README.md`, `tests/`, `context/` |
+| Optional published submissions via `--publish` and API `is_published`, defaulting to drafts | Done | `main.py`, `app/publish.py`, DutyPricing `src/app/api/blog-posts/route.ts`, `src/lib/data/blog-write.ts`, `README.md`, `tests/`, `context/` |
 
 ---
 
@@ -71,9 +71,9 @@ context docs updated.
 ```
 
 Offline test suite covers the pipeline, database layer, providers, quality
-checks, research, publishing contract, and both real site profiles without
-network or MySQL. Latest baseline: `352 passed`. There is no frontend build or
-lint step.
+checks, research, publishing contract, optional publish flag, and both real site
+profiles without network or MySQL. Latest baseline: `356 passed`. There is no
+frontend build or lint step.
 
 ---
 
@@ -90,5 +90,5 @@ lint step.
   configuration or set an allowed model/another provider. Offline tests are
   unaffected.
 - The bot uses only its own MySQL/SQLite database; it has no Supabase or
-  target-site database connection. Drafts are delivered solely through the
-  site's API endpoint.
+  target-site database connection. Drafts (or explicitly published posts) are
+  delivered solely through the site's API endpoint.

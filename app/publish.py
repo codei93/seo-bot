@@ -1,11 +1,11 @@
-"""Assembles a draft post and sends it to the site's API endpoint.
+"""Assembles a post and sends it to the site's API endpoint.
 
 The bot never writes to any site's database. It POSTs one JSON payload to
 the site's own endpoint (see `context/architecture.md`) and the site decides how to
 store it: DutyPricing maps the scope keys to its rows and inserts into
-`blog_posts`, another site might call WordPress. Either way the contract is the
-same, and **the post always lands as a draft** — the payload has no "publish"
-field, and the endpoint must save it unpublished for a human to review.
+`blog_posts`, another site might call WordPress. Posts land as drafts by
+default; `published=True` adds `"is_published": true` so an opted-in site
+publishes the post immediately instead of holding it for review.
 
 Before anything is sent, the draft passes the same checks as before:
 
@@ -114,13 +114,15 @@ def build_payload(
     cover_url: str | None,
     keyword: str,
     secondary_keywords: tuple[str, ...] = (),
+    published: bool = False,
 ) -> dict:
     """Assemble the JSON body sent to the site's endpoint. Pure (no I/O).
 
     `scope` carries only the axes the post is actually about, as entity keys
     (the same keys as the site's `data.json`); the endpoint maps them to its own
-    records. There is deliberately no publish flag — posts always arrive as
-    drafts.
+    records. `is_published` is omitted by default so posts arrive as drafts;
+    *published=True* adds it explicitly for sites that support immediate
+    publication.
     """
     body = _compose_body(draft, keyword)
     scope: dict[str, str] = {}
@@ -131,7 +133,7 @@ def build_payload(
     if provider is not None:
         scope["provider"] = provider.id
 
-    return {
+    payload = {
         "title": draft.title,
         "slug": slugify(draft.title),
         "content": body,
@@ -145,6 +147,9 @@ def build_payload(
         "secondary_keywords": list(secondary_keywords),
         "scope": scope,
     }
+    if published:
+        payload["is_published"] = True
+    return payload
 
 
 def publish_draft(
@@ -161,11 +166,16 @@ def publish_draft(
     category_expected: bool = True,
     retries: int = 2,
     backoff: float = 2.0,
+    published: bool = False,
 ) -> PublishResult:
     """Validate a draft and send it to the site's API. Nothing is sent on `dry_run`.
 
     `dry_run` runs every check and assembles the payload but stops before the
     request, so `main --dry-run` is side-effect free.
+
+    *published* is False by default (send a draft). Pass True to include
+    ``is_published: true`` in the payload so a supporting site publishes
+    immediately instead of holding the post for review.
 
     *category_expected* is False for an all-category post (provider-only, or a
     country post with no category): the model was told to return an empty
@@ -200,6 +210,7 @@ def publish_draft(
         draft, site,
         country=country, category=category, provider=provider,
         cover_url=cover_url, keyword=keyword, secondary_keywords=secondary_keywords,
+        published=published,
     )
 
     if dry_run:

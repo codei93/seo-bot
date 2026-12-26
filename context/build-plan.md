@@ -42,7 +42,8 @@ There is no frontend phase. The `ui-*.md` files are not-applicable placeholders.
   logic; use `Site`, `Vocab`, `SiteData`, and `Refs`.
 - Preserve the keyword gate: no generation, research, or model call before the
   ledger check; record usage only after a confirmed publish save.
-- Preserve draft-only publishing; never add a live-publish flag.
+- Preserve draft-by-default publishing; published submissions require the
+  explicit `--publish` opt-in and server-generated publication timestamps.
 - Keep external calls behind their boundaries (`app/clients/llm.py`,
   `app/publish.py`, `app/clients/unsplash.py`, `app/remote_file.py`).
 - Add an idempotent schema upgrade in `store.ensure_schema()` when changing the

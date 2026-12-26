@@ -135,6 +135,7 @@ def test_a_post_for_another_site_flows_through_to_its_endpoint(run, capsys):
     assert body["cover_image_url"] == "https://img.test/c.jpg"
     assert body["keyword"] == "Kenya electronics duty"
     assert body["slug"] == "how-to-calculate-kenya-electronics-duty-in-2026"
+    assert "is_published" not in body
     out = capsys.readouterr().out
     assert "[LIVE] acme" in out
     assert "https://acme.test/blog/how-to-calculate-kenya-electronics-duty-in-2026" in out
@@ -420,3 +421,21 @@ def test_fewer_titles_leave_remaining_keywords_to_the_model(run):
     assert len(run["posts"]) == 2
     assert run["posts"][0]["json"]["title"] == _FORCED_TITLE
     assert run["posts"][1]["json"]["title"] == _DRAFT["title"]
+
+
+# ── Optional immediate publication ──────────────────────────────────────────
+
+
+def test_publish_flag_sends_is_published_on_the_live_post(run, capsys):
+    assert main_mod.main([*_ARGS, "--publish"]) == 0
+    assert run["posts"][0]["json"]["is_published"] is True
+    out = capsys.readouterr().out
+    assert "generating (published)" in out
+
+
+def test_publish_dry_run_sends_nothing_but_previews_published_status(run, capsys):
+    assert main_mod.main([*_ARGS, "--publish", "--dry-run"]) == 0
+    assert run["posts"] == []
+    out = capsys.readouterr().out
+    assert "generating (published)" in out
+    assert "status:   published" in out

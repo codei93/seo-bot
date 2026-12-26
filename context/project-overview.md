@@ -1,9 +1,10 @@
 # Project Overview
 
-SEO Bot ("DutyBridge SEO bot") is a Python CLI that writes SEO blog drafts for
-one or more sites and sends each draft to that site's API for human review. It
-was built for DutyPricing and now supports multiple sites through database-backed
-site profiles. It is a content-generation backend, not a website or admin UI.
+SEO Bot ("DutyBridge SEO bot") is a Python CLI that writes SEO blog posts for
+one or more sites and sends each post to that site's API as a draft by default
+for human review, or as published with an explicit `--publish`. It was built
+for DutyPricing and now supports multiple sites through database-backed site
+profiles. It is a content-generation backend, not a website or admin UI.
 
 ## What It Does
 
@@ -15,15 +16,16 @@ For each requested keyword target, the bot:
 4. Researches the ranking competition with a search-capable agent.
 5. Writes a structured draft grounded in the site's facts and brand voice.
 6. Grades the draft, runs a small auto-fix loop, and fetches a cover image.
-7. Sends the result to the site's API, which must save it as an unpublished
-   draft for a human to review and publish.
+7. Sends the result to the site's API as an unpublished draft by default, or
+   with `"is_published": true` when the operator passes `--publish`.
 
-Posts are never published live by the bot. The API payload has no publish flag.
+Draft mode is the default and preserves human review. `--publish` is an explicit
+opt-in that immediately publishes every post in the run on supporting sites.
 
 ## Core Pipeline
 
 The operator provides `--keyword` plus at least one scope axis, and optionally
-`--site`, `--secondary-keywords`, `--limit`, and `--dry-run`.
+`--site`, `--secondary-keywords`, `--limit`, `--publish`, and `--dry-run`.
 
 0. **Ledger gate** — reject the keyword immediately if it, or any requested
    secondary keyword, was already used on that site in any role. Rejected,

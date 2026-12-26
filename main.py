@@ -22,9 +22,10 @@ A post is scoped by up to three independent axes of the site's data:
   percentages are quoted; it's grounded in the site's reference facts instead.
 - both — a marketplace post narrowed to one country, with that country's rates.
 
-Posts always arrive as drafts: the payload has no publish flag, and the site's
-endpoint saves them unpublished for review. ``--dry-run`` runs everything except
-the final request.
+Posts arrive as drafts by default, and the site's endpoint saves them
+unpublished for review. Pass ``--publish`` to send ``is_published: true`` and
+publish every generated post immediately on a site that supports it.
+``--dry-run`` runs everything except the final request.
 
 **Before any generation work starts for a keyword**, the bot checks the site's
 keyword ledger (the ``keywords`` table, see `app/ledger.py`): if the keyword or
@@ -136,9 +137,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "contain the primary keyword verbatim and differ from the keyword itself.",
     )
     p.add_argument(
+        "--publish",
+        action="store_true",
+        help="Submit generated posts as published instead of drafts. Applies to "
+        "every post in the run; omitted means drafts.",
+    )
+    p.add_argument(
         "--dry-run",
         action="store_true",
-        help="Generate and print drafts without sending anything to the site.",
+        help="Generate and print posts without sending anything to the site.",
     )
     return p.parse_args(argv)
 
@@ -214,6 +221,7 @@ def _generate_for_target(
     category_names: list[str],
     dry_run: bool,
     all_country_names: tuple[str, ...] = (),
+    published: bool = False,
 ) -> int:
     """Generate and send one article for *target*. Returns 1 on error, 0 on success.
 
@@ -226,6 +234,7 @@ def _generate_for_target(
     *target* may name any combination of country, category, and provider.
     *all_country_names* is the full country list, handed to the writer so a post
     with no target country still knows which markets it addresses.
+    *published* is forwarded to `publish_draft` (False sends a draft).
     """
     try:
         conflicts = ledger.conflicts(target.keyword, target.secondary_keywords)
@@ -349,6 +358,7 @@ def _generate_for_target(
         # The model was asked for an empty category when the post isn't
         # category-scoped, so don't run the off-niche category filter on it.
         category_expected=bool(category),
+        published=published,
     )
     if result.status == "created":
         pub_mark = "✓"
@@ -378,6 +388,7 @@ def _generate_for_target(
     _stage(6, "publish", mark=pub_mark, detail=pub_detail)
 
     if dry_run:
+        print(f"    status:   {'published' if published else 'draft'}")
         print(f"    title:    {draft.title}")
         print(f"    scope:    {scope}{cat_tag}")
         print(f"    category: {draft.category or '(none)'}")
@@ -480,14 +491,16 @@ def main(argv: list[str]) -> int:
     targets = targets[:limit]
 
     mode = "DRY RUN" if args.dry_run else "LIVE"
+    delivery = "published" if args.publish else "draft"
     kw_tag = ", ".join(t.keyword for t in targets)
-    print(f"[{mode}] {site.id} — generating: {kw_tag}\n")
+    print(f"[{mode}] {site.id} — generating ({delivery}): {kw_tag}\n")
 
     errors = 0
     for target in targets:
         err = _generate_for_target(
             cfg, site, data, ledger, target, categories, category_names, args.dry_run,
             all_country_names=all_country_names,
+            published=args.publish,
         )
         errors += err
 

@@ -86,8 +86,15 @@ def test_request_goes_to_the_sites_endpoint_with_auth_and_idempotency(monkeypatc
     assert body["author"] == "DutyBridge"
     assert body["content"].startswith("> **Quick answer:**")
     assert "kenya electronics duty — duty plus VAT." in body["content"]
+    assert "is_published" not in body
     assert result.status == "created"
     assert result.url == "https://dutypricing.com/en/blog/x"
+
+
+def test_published_flag_is_sent_when_requested(monkeypatch):
+    calls = _script(monkeypatch, [_Resp(201, {})])
+    _publish(published=True)
+    assert calls[0]["json"]["is_published"] is True
 
 
 def test_api_url_env_override_is_used(monkeypatch):

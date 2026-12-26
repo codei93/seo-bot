@@ -170,7 +170,8 @@ fixed or another provider is configured.
 - Send `POST` JSON to the site's `api_url` (or documented `<SLUG>_API_URL`
   override) with `Authorization: Bearer <token>`, `Content-Type: application/json`,
   and an idempotency key.
-- Payload always represents a draft; there is no publish flag.
+- Payload defaults to a draft and omits `is_published`; `--publish` adds
+  `"is_published": true` for sites that support immediate publication.
 - Fold the TL;DR into the leading `content` blockquote and send `faqs` as a
   list.
 - Handle statuses as the contract specifies: 200/201 created, 409
