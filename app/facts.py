@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from .models import Category, Country, Provider
+from .models import Category, Country, Entity, Provider
 from .remote_file import FetchError, fetch_text
 from .sites import Site
 
@@ -65,15 +65,6 @@ STALE_AFTER_DAYS = 30
 
 class DataError(RuntimeError):
     """Raised when a site's data.json is missing or malformed."""
-
-
-@dataclass(frozen=True)
-class Entity:
-    """One thing on an axis, e.g. Kenya on the ``country`` axis."""
-
-    key: str                       # stable identifier, sent to the site's API
-    name: str                      # human name, used in prose
-    attrs: Mapping[str, Any]       # extra columns (currency, URL, …)
 
 
 @dataclass(frozen=True)

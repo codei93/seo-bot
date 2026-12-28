@@ -19,7 +19,8 @@ import re
 from typing import Iterable
 
 from ..facts import SiteData
-from ..models import ArticleContext, Category, Country, Provider
+from ..models import ArticleContext, Category, Country, Entity, Provider
+from ..sites import Site
 
 # Collapses any run of whitespace to a single space (for keyword matching).
 _WS = re.compile(r"\s+")
@@ -67,12 +68,47 @@ def build_context(
     )
 
 
+def build_scope_context(
+    site: Site,
+    data: SiteData,
+    entity_scope: tuple[tuple[str, Entity], ...],
+) -> ArticleContext:
+    """Assemble grounded context for a site that declares its own scope axes.
+
+    Facts are matched by the axis keys present in *entity_scope* (queried
+    non-exactly, so a route-level fact and a more specific override both apply).
+    Every axis declared on the site is offered in `scope_options` so the writer
+    knows the allowed values even for axes this post leaves open.
+    """
+    scope = {axis: entity.key for axis, entity in entity_scope}
+    lines: list[str] = []
+    for fact in data.facts_for(scope):
+        label = f"{fact.label}: " if fact.label else ""
+        meta = [part for part in (fact.source, f"updated {fact.updated}" if fact.updated else "") if part]
+        suffix = f" ({'; '.join(meta)})" if meta else ""
+        lines.append(f"- {label}{fact.text}{suffix}")
+    options = tuple(
+        (spec.key, tuple(entity.name for entity in data.entities(spec.key)))
+        for spec in site.axes
+    )
+    return ArticleContext(
+        country=None,
+        rate_lines=[],
+        category_names=[],
+        entity_scope=entity_scope,
+        fact_lines=tuple(lines),
+        scope_options=options,
+    )
+
+
 def subject(ctx: ArticleContext) -> str:
     """A human label for what this article is about, for errors and traces.
 
     Falls back through the axes so a message always names something: the
-    country, else the provider, else a generic label.
+    scope entities, else the country, else the provider, else a generic label.
     """
+    if ctx.entity_scope:
+        return " · ".join(entity.name for _, entity in ctx.entity_scope)
     if ctx.country:
         return ctx.country.name
     if ctx.provider:
@@ -95,6 +131,13 @@ def pick_category(ctx: ArticleContext, chosen: str | None = None) -> str | None:
 
     Raises ``ValueError`` when *chosen* doesn't match any available category.
     """
+    if ctx.entity_scope:
+        if chosen:
+            raise ValueError(
+                f"Category {chosen!r} not available for {subject(ctx)}: "
+                "this site uses its own scope axes instead of categories."
+            )
+        return None
     if chosen:
         match = [n for n in ctx.category_names if n.casefold() == chosen.casefold()]
         if not match:
@@ -327,6 +370,7 @@ def backfill_faqs(
     country: str | None,
     cta: str = "the calculator",
     vocab: "Vocab | None" = None,
+    scope_label: str | None = None,
 ) -> tuple[dict, ...]:
     """Append one natural FAQ per still-missing phrase so none is ever dropped.
 
@@ -364,10 +408,17 @@ def backfill_faqs(
         question = phrase[0].upper() + phrase[1:]
         if not question.endswith("?"):
             question += "?"
-        answer = (
-            f"Yes. Commercial imports {destination} are assessed for import "
-            f"tax, so budget for {charges} on the customs value. "
-            f"Use {cta} to get the exact figure for your order."
-        )
+        if v.faq_answer_template:
+            answer = v.faq_answer_template.format(
+                charges=charges,
+                cta=cta,
+                scope=scope_label or "Travellers",
+            )
+        else:
+            answer = (
+                f"Yes. Commercial imports {destination} are assessed for import "
+                f"tax, so budget for {charges} on the customs value. "
+                f"Use {cta} to get the exact figure for your order."
+            )
         additions.append({"question": question, "answer": answer})
     return faqs + tuple(additions)

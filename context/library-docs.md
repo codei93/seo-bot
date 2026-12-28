@@ -173,11 +173,11 @@ fixed or another provider is configured.
 - Payload defaults to a draft and omits `is_published`; `--publish` adds
   `"is_published": true` for sites that support immediate publication.
 - Fold the TL;DR into the leading `content` blockquote and send `faqs` as a
-  list.
+  list; custom-axis sites receive resolved entity keys in `scope`.
 - Handle statuses as the contract specifies: 200/201 created, 409
   skipped-duplicate, 401/403 failed without retry, 429/5xx retried, other 4xx
   failed without retry.
-- Validate category and at-least-one-axis scope before sending.
+- Validate category (legacy sites) or at-least-one-axis scope before sending.
 
 ---
 

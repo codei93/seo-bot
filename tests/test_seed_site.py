@@ -152,3 +152,26 @@ def test_the_real_dutypricing_files_seed_cleanly():
     assert site.name == "DutyPricing"
     assert site.vocab.charge_names == ("duty", "VAT", "excise", "levy")
     assert set(site.reference_paths) == set(seed_site._REFERENCE_FILES)
+
+
+def test_the_real_visaviewing_files_seed_cleanly():
+    """The committed VisaViewing profile, references, and facts load without error."""
+    from pathlib import Path
+
+    from app.facts import load_data
+
+    engine = _engine()
+    slug = seed_site.seed(
+        engine, Path("uploads/visaviewing/site.json"),
+        references_dir=Path("uploads/visaviewing/references"),
+        about_file_path="uploads/visaviewing/data.json",
+    )
+    site = load_site(engine, slug)
+    assert site.name == "VisaViewing"
+    assert [axis.key for axis in site.axes] == ["origin", "destination", "visa_type"]
+    assert site.vocab.charge_names == ("visa fee", "processing time", "required documents")
+    assert set(site.reference_paths) == set(seed_site._REFERENCE_FILES)
+    data = load_data(site)
+    assert data.find("origin", "NG").key == "nigeria"
+    assert data.find("destination", "US").key == "usa"
+    assert data.find("visa_type", "usa-b1b2").attrs["destination"] == "usa"

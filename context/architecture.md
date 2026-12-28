@@ -88,7 +88,7 @@ block sending an otherwise valid draft.
 an ORM:
 
 - `sites(slug PK, name, author, base_url, intro, topic_scope, cta,
-  image_fallbacks JSON, links JSON, vocab JSON, api_url, api_token,
+  image_fallbacks JSON, links JSON, vocab JSON, axes JSON, api_url, api_token,
   about_file_path)`
 - `site_references(id PK, site_slug FK->sites.slug CASCADE, kind, file_path,
   unique(site_slug, kind))`
@@ -114,6 +114,13 @@ site API confirms a new post.
   `uploads/<slug>/references/`, and `uploads/<slug>/data.json` are seed/operator
   artifacts. `app.seed_site` copies profile + references into the database; the
   bot reads database rows at runtime.
+- **Custom axes:** a site can declare its own scope axes in `site.json`'s
+  `axes` map. The CLI exposes a repeatable `--<flag>` flag per axis; scope
+  targets resolve entities by key/name/attrs.code from `data.json`, and the
+  generic pipeline (`build_scope_context`, `build_scope_links`,
+  `research_scope_serp`, `scope_*_prompt`, `publish_scope_draft`) sends the
+  resolved keys as `scope`. Sites without `axes` keep the legacy
+  country/category/provider path unchanged.
 
 ### Target site boundary
 

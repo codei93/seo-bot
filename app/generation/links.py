@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 from ..facts import SiteData
-from ..models import Country, Link, LinkContext, Provider
+from ..models import Country, Entity, Link, LinkContext, Provider
 from ..sites import Site
 from .references import Refs, refs_for
 
@@ -108,6 +108,69 @@ def build_links(
     external = refs.pick_sources(
         country.name if country else "", country.code if country else "", limit=3
     )
+    return LinkContext(internal=tuple(internal), external=tuple(external))
+
+
+def build_scope_internal_links(
+    site: Site,
+    data: SiteData,
+    entity_scope: tuple[tuple[str, Entity], ...],
+    *,
+    current_slug: str = "",
+) -> list[Link]:
+    """Internal links for a custom-axis post: home, blog, axis pages, related posts."""
+    links: list[Link] = [
+        Link(url=site.base_url, suggested_anchor=site.home_anchor),
+        Link(url=site.blog_url(), suggested_anchor=site.blog_anchor),
+    ]
+    extra: dict[str, str] = {}
+    for axis, entity in entity_scope:
+        extra[f"{axis}_key"] = entity.key
+        extra[f"{axis}_name"] = entity.name
+    for axis, entity in entity_scope:
+        page = site.page_link(axis, entity.key, entity.name, extra=extra)
+        if page is not None:
+            links.append(Link(url=page[0], suggested_anchor=page[1]))
+
+    # Related posts: prefer the ones sharing the most axes with this post,
+    # keeping newest-first order within the same score.
+    scored: list[tuple[int, int, Link]] = []
+    for index, post in enumerate(data.posts):  # already newest-first
+        if post.slug == current_slug:
+            continue
+        score = sum(
+            1 for axis, entity in entity_scope if post.scope.get(axis) == entity.key
+        )
+        if score:
+            scored.append(
+                (score, index, Link(url=post.url, suggested_anchor=post.title))
+            )
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    links += [link for _, _, link in scored[:_MAX_RELATED]]
+    return links
+
+
+def build_scope_links(
+    site: Site,
+    data: SiteData,
+    entity_scope: tuple[tuple[str, Entity], ...],
+    *,
+    current_slug: str = "",
+    refs: Refs | None = None,
+) -> LinkContext:
+    """Assemble internal + external links for a custom-axis target."""
+    refs = refs or refs_for(site)
+    internal = build_scope_internal_links(
+        site, data, entity_scope, current_slug=current_slug
+    )
+    source_entity = next(
+        (e for axis, e in entity_scope if axis in ("destination", "country")), None
+    )
+    if source_entity is None and entity_scope:
+        source_entity = entity_scope[0][1]
+    name = source_entity.name if source_entity else ""
+    code = str(source_entity.attrs.get("code", "")) if source_entity else ""
+    external = refs.pick_sources(name, code, limit=3)
     return LinkContext(internal=tuple(internal), external=tuple(external))
 
 

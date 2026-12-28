@@ -1,0 +1,87 @@
+{
+  "id": "visaviewing",
+  "name": "VisaViewing",
+  "author": "viewviewing",
+  "base_url": "https://visaview.com",
+  "intro": "You are the content writer for VisaViewing, a clear visa-requirements guide that explains entry rules, fees, documents and application steps for travellers worldwide.",
+  "topic_scope": "You write helpful, accurate SEO blog articles ONLY about visas and travel entry requirements: visa types, eligibility, fees, required documents, processing times, application steps and entry rules for a specific origin and destination.",
+  "cta": "the VisaViewing visa checker",
+  "image_fallbacks": [
+    "passport stamps",
+    "airport departure board",
+    "travel documents desk",
+    "passport application"
+  ],
+  "links": {
+    "home_anchor": "VisaViewing visa requirements checker",
+    "blog": {
+      "path": "/en/blog",
+      "anchor": "visa guides"
+    },
+    "post_path": "/en/blog/{slug}",
+    "pages": {
+      "destination": {
+        "path": "/{origin_key}/{key}",
+        "anchor": "{origin_name} to {name} visa requirements"
+      },
+      "visa_type": {
+        "path": "/visa-types/{destination_key}",
+        "anchor": "{destination_name} visa types"
+      }
+    }
+  },
+  "api": {
+    "url": "https://visaview.com/api/blog-posts"
+  },
+  "axes": {
+    "origin": {
+      "label": "Origin country",
+      "flag": "origin",
+      "help": "Traveller's passport/origin country (key such as nigeria, or ISO code NG). Repeatable, aligned to keywords."
+    },
+    "destination": {
+      "label": "Destination country",
+      "flag": "destination",
+      "help": "Destination country (key such as usa, or ISO code US). Repeatable, aligned to keywords."
+    },
+    "visa_type": {
+      "label": "Visa type",
+      "flag": "visa-type",
+      "help": "Visa type key such as usa-b1b2 (or code such as B1B2 when the destination is fixed). Repeatable, aligned to keywords."
+    }
+  },
+  "vocab": {
+    "rate_noun": "visa rules and fees",
+    "charge_names": [
+      "visa fee",
+      "processing time",
+      "required documents"
+    ],
+    "formula_name": "application cost formula",
+    "threshold_label": "Maximum stay",
+    "no_threshold_label": "no fixed maximum stay",
+    "image_topic": "passports, airports, travel documents, or visa applications",
+    "image_bad_example": "generic world maps, flags, or stock businesspeople",
+    "figure_noun": "figures",
+    "target_noun": "route",
+    "niche_rule": "Every article must be about one origin country, one destination country, and one visa type from the allowed lists.",
+    "example_subject": "the total cost and timeline for a sample traveller",
+    "faq_answer_template": "Yes. For travellers in this situation, budget for {charges}. Use {cta} to check the exact requirements for {scope}.",
+    "cluster_templates": [
+      "{origin} to {destination} visa requirements",
+      "{destination} visa for {origin} citizens",
+      "{visa_type} visa {destination} from {origin}",
+      "{destination} visa fees for {origin} applicants",
+      "{origin} passport {destination} visa processing time"
+    ],
+    "fallback_h2_topics": [
+      "Do {origin} citizens need a visa for {destination}?",
+      "Which {destination} visa type applies: {visa_type}?",
+      "Required documents for the {visa_type} visa",
+      "Application steps and processing times",
+      "Fees and total cost for {origin} applicants",
+      "A worked application cost example"
+    ],
+    "research_subject_template": "This is about {origin} passport holders applying for a {visa_type} visa to enter {destination} ({charge_list}, {rate_noun})."
+  }
+}

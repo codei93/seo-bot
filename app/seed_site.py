@@ -55,6 +55,7 @@ def load_config(path: Path) -> dict:
         "image_fallbacks": raw.get("image_fallbacks") or [],
         "links": raw.get("links") or {},
         "vocab": raw.get("vocab") or {},
+        "axes": raw.get("axes") or {},
         "api_url": api.get("url", ""),
     }
 

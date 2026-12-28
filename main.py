@@ -48,9 +48,9 @@ from app.facts import DataError, SiteData, load_data
 from app.generation import keywords, links as links_mod, research, writer
 from app.ledger import KeywordLedger, LedgerError, load_ledger
 from app.generation.references import refs_for
-from app.models import Category, Country, KeywordTarget, Provider
-from app.publish import publish_draft
-from app.sites import Site, SiteError, resolve_site
+from app.models import Category, Country, Entity, KeywordTarget, Provider
+from app.publish import publish_draft, publish_scope_draft
+from app.sites import AxisSpec, Site, SiteError, resolve_site
 
 # Total stages in the per-article trace (see `_stage`).
 _TOTAL_STAGES = 6
@@ -68,14 +68,14 @@ def _stage(n: int, label: str, mark: str = "✓", detail: str = "") -> None:
     print(line)
 
 
-def _parse_args(argv: list[str]) -> argparse.Namespace:
-    """Define the CLI surface (see module docstring for examples)."""
+def _common_parser() -> argparse.ArgumentParser:
+    """Arguments shared by every site profile (before site axes are known)."""
     p = argparse.ArgumentParser(description="Generate blog drafts and send them to a site.")
     p.add_argument(
         "--site",
         default=None,
         metavar="ID",
-        help="Site to write for (a folder under uploads/). "
+        help="Site to write for (a row in the sites table). "
         "Optional while only one site is configured.",
     )
     p.add_argument(
@@ -83,41 +83,13 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="append",
         default=[],
         metavar="TEXT",
-        help="Blog topic (repeatable, needs --country and/or --provider).",
-    )
-    p.add_argument(
-        "--country",
-        action="append",
-        default=[],
-        metavar="CODE|NAME",
-        help="Target a country by code or name (e.g. KE, Kenya). "
-        "(repeatable, aligned to keywords). Omit it with --provider for a post "
-        "that applies to every market.",
+        help="Blog topic (repeatable, needs scope axes for the site).",
     )
     p.add_argument(
         "--limit",
         type=int,
         default=None,
         help="Max posts to generate this run. Default: POSTS_PER_RUN from .env.",
-    )
-    p.add_argument(
-        "--category",
-        action="append",
-        default=[],
-        metavar="SLUG|NAME",
-        help="Force a specific category by slug or name (e.g. electronics, Electronics). "
-        "(repeatable, aligned to keywords). "
-        "Default: random pick per country, or none for a provider-only post.",
-    )
-    p.add_argument(
-        "--provider",
-        action="append",
-        default=[],
-        metavar="NAME",
-        help="Write about a marketplace by name (e.g. AliExpress). "
-        "(repeatable, aligned to keywords). Pair with --keyword. May be used "
-        "instead of --country for a post that applies to every market, or "
-        "alongside it to narrow the post to one country.",
     )
     p.add_argument(
         "--secondary-keywords",
@@ -147,7 +119,59 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Generate and print posts without sending anything to the site.",
     )
-    return p.parse_args(argv)
+    return p
+
+
+def _legacy_parser() -> argparse.ArgumentParser:
+    p = _common_parser()
+    p.add_argument(
+        "--country",
+        action="append",
+        default=[],
+        metavar="CODE|NAME",
+        help="Target a country by code or name (e.g. KE, Kenya). "
+        "(repeatable, aligned to keywords). Omit it with --provider for a post "
+        "that applies to every market.",
+    )
+    p.add_argument(
+        "--category",
+        action="append",
+        default=[],
+        metavar="SLUG|NAME",
+        help="Force a specific category by slug or name (e.g. electronics, Electronics). "
+        "(repeatable, aligned to keywords). "
+        "Default: random pick per country, or none for a provider-only post.",
+    )
+    p.add_argument(
+        "--provider",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Write about a marketplace by name (e.g. AliExpress). "
+        "(repeatable, aligned to keywords). Pair with --keyword. May be used "
+        "instead of --country for a post that applies to every market, or "
+        "alongside it to narrow the post to one country.",
+    )
+    return p
+
+
+def _scope_parser(axes: tuple[AxisSpec, ...]) -> argparse.ArgumentParser:
+    p = _common_parser()
+    for spec in axes:
+        p.add_argument(
+            f"--{spec.flag}",
+            dest=f"scope_{spec.key}",
+            action="append",
+            default=[],
+            metavar="KEY|NAME",
+            help=spec.help or f"{spec.label} (entity key or name; repeatable, aligned to keywords).",
+        )
+    return p
+
+
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    """Define the legacy CLI surface (see module docstring for examples)."""
+    return _legacy_parser().parse_args(argv)
 
 
 def _resolve_country(identifier: str, all_countries: list[Country]) -> Country | None:
@@ -209,6 +233,191 @@ def _build_cli_targets(
             continue
         targets.append(target)
     return targets
+
+
+def _build_scope_targets(
+    args: argparse.Namespace, site: Site, data: SiteData
+) -> list[KeywordTarget]:
+    """Build KeywordTarget list for a site that declares its own axes."""
+    secondary = (
+        tuple(s.strip() for s in args.secondary_keywords.split(",") if s.strip())
+        if args.secondary_keywords
+        else ()
+    )
+    targets: list[KeywordTarget] = []
+    for i, kw in enumerate(args.keyword):
+        scope: list[tuple[str, Entity]] = []
+        skipped = False
+        for spec in site.axes:
+            values = getattr(args, f"scope_{spec.key}", [])
+            if not values:
+                continue
+            raw = values[i] if i < len(values) else values[-1]
+            entity = data.find(spec.key, raw)
+            if entity is None:
+                print(
+                    f"  ! unknown {spec.label.lower()}: {raw!r} "
+                    f"(keyword {kw!r} skipped)"
+                )
+                skipped = True
+                break
+            scope.append((spec.key, entity))
+        if skipped:
+            continue
+        title = args.title[i].strip() if i < len(args.title) else None
+        target = KeywordTarget(
+            keyword=kw,
+            secondary_keywords=secondary,
+            title=title,
+            entity_scope=tuple(scope),
+        )
+        if not target.is_valid:
+            flags = " / ".join(f"--{spec.flag}" for spec in site.axes)
+            print(f"  ! keyword {kw!r} has no scope value ({flags}) — skipped")
+            continue
+        targets.append(target)
+    return targets
+
+
+def _generate_for_scope_target(
+    cfg: Config,
+    site: Site,
+    data: SiteData,
+    ledger: KeywordLedger,
+    target: KeywordTarget,
+    dry_run: bool,
+    published: bool = False,
+) -> int:
+    """Generate and send one article for a custom-axis *target*."""
+    try:
+        conflicts = ledger.conflicts(target.keyword, target.secondary_keywords)
+    except LedgerError as err:
+        print(f"→ {target.keyword!r} — ERROR checking the keyword ledger: {err}")
+        return 1
+    if conflicts:
+        print(f"→ {target.keyword!r} — REJECTED, not generating")
+        for c in conflicts:
+            print(f"  ✗ {c}")
+        return 1
+
+    ctx = keywords.build_scope_context(site, data, target.entity_scope)
+    scope_label = " · ".join(entity.name for _, entity in target.entity_scope)
+    if not ctx.fact_lines:
+        print(
+            f"  ! no facts on file in {site.id}/data.json for {scope_label} — skipping"
+        )
+        return 1
+
+    print(f"→ {scope_label} [{target.keyword}]")
+    refs = refs_for(site)
+
+    if target.secondary_keywords:
+        cluster = list(target.secondary_keywords)
+        _stage(1, "cluster", detail=f"{len(cluster)} custom phrases")
+    else:
+        cluster = research.build_cluster(
+            target.keyword,
+            None,
+            None,
+            site=site,
+            entity_scope=target.entity_scope,
+        )
+        _stage(1, "cluster", detail=f"{len(cluster)} phrases")
+
+    link_ctx = links_mod.build_scope_links(
+        site, data, target.entity_scope, refs=refs
+    )
+    _stage(2, "links", detail=f"{len(link_ctx.internal)} internal, {len(link_ctx.external)} external")
+
+    _stage(3, "research", mark="…", detail="web_search")
+    try:
+        serp, used_fallback = research.research_scope_serp(
+            cfg, target.keyword, target.entity_scope, site
+        )
+    except Exception as err:
+        _stage(3, "research", mark="✗", detail=str(err))
+        return 1
+    fb = " (fallback — search empty)" if used_fallback else ""
+    pages = f"{serp.pages_read} competitor page(s) read" if not used_fallback else "no pages read"
+    _stage(3, "research", detail=f"{serp.format}, {serp.word_count_target}w, {len(serp.h2_topics)} H2s, {len(serp.paa_questions)} PAA, {pages}{fb}")
+
+    _stage(4, "write draft", mark="…", detail="generating")
+    try:
+        draft, quality_issues = writer.generate_draft(
+            cfg, ctx, [],
+            site=site, category=None, keyword=target.keyword,
+            research=serp, cluster=cluster, links=link_ctx, refs=refs,
+            required_keywords=target.secondary_keywords,
+            forced_title=target.title,
+        )
+    except Exception as err:
+        _stage(4, "write draft", mark="✗", detail=str(err))
+        return 1
+    words = len(draft.content.split())
+    n_int, n_ext = links_mod.count_links(draft.content, link_ctx.allowed_urls(), site.base_url)
+    faq_note = f"{len(draft.faqs)} faqs"
+    if len(draft.faqs) < 6:
+        faq_note += " (degraded)"
+    kw_note = ""
+    if target.secondary_keywords:
+        still_missing = keywords.missing_keywords(
+            draft.content, draft.tldr, draft.faqs, target.secondary_keywords
+        )
+        kw_note = (
+            f", all {len(target.secondary_keywords)} keywords covered"
+            if not still_missing
+            else f", {len(still_missing)} keyword(s) MISSING: {', '.join(still_missing)}"
+        )
+    quality_note = f", {len(quality_issues)} quality issue(s) remain" if quality_issues else ", quality checks clean"
+    _stage(4, "write draft", detail=f"{words:,} words, {faq_note}, {n_int} int / {n_ext} ext links{kw_note}{quality_note}")
+    for issue in quality_issues:
+        print(f"    ! {issue}")
+
+    cover = unsplash.fetch_cover(cfg, draft.image_query, *site.image_fallbacks)
+    _stage(5, "cover image", mark="✓" if cover else "✗", detail="unsplash hero" if cover else "no cover")
+
+    scope = {axis: entity.key for axis, entity in target.entity_scope}
+    result = publish_scope_draft(
+        site, draft, scope, cover,
+        keyword=target.keyword,
+        secondary_keywords=target.secondary_keywords,
+        dry_run=dry_run,
+        published=published,
+    )
+    if result.status == "created":
+        pub_mark = "✓"
+    elif result.status == "skipped-duplicate":
+        pub_mark = "·"
+    else:
+        pub_mark = "✗"
+    pub_detail = f"{result.status}: {result.slug}"
+    if result.detail:
+        pub_detail += f" — {result.detail}"
+    if result.url:
+        pub_detail += f" → {result.url}"
+    if result.status == "created" and not dry_run:
+        try:
+            ledger.record(target.keyword, target.secondary_keywords, result.url)
+        except LedgerError as err:
+            print(f"  ! PUBLISHED but failed to record in the keyword ledger: {err}")
+    secondary = [c for c in cluster if keywords.normalize(c) != keywords.normalize(target.keyword)]
+    p_present, p_total = keywords.count_present(draft.content, draft.tldr, draft.faqs, [target.keyword])
+    s_present, s_total = keywords.count_present(draft.content, draft.tldr, draft.faqs, secondary)
+    pub_detail += f" | keywords: {p_present}/{p_total} primary, {s_present}/{s_total} secondary"
+    _stage(6, "publish", mark=pub_mark, detail=pub_detail)
+
+    if dry_run:
+        print(f"    status:   {'published' if published else 'draft'}")
+        print(f"    title:    {draft.title}")
+        print(f"    scope:    {scope_label}")
+        print(f"    category: {draft.category or '(none)'}")
+        print(f"    tldr:     {draft.tldr}")
+        print(f"    cluster:  {', '.join(draft.keyword_cluster)}")
+        print(f"    faqs:     {len(draft.faqs)} — {[f['question'] for f in draft.faqs][:3]}")
+        print(f"    links:    {n_int} internal, {n_ext} external (allow-listed)")
+        print(f"    body[:200]: {draft.content[:200]!r}")
+
+    return 0 if result.status in ("created", "skipped-duplicate") else 1
 
 
 def _generate_for_target(
@@ -403,35 +612,19 @@ def _generate_for_target(
 
 def main(argv: list[str]) -> int:
     """Run the bot. Returns a process exit code (0 = no errors)."""
-    args = _parse_args(argv)
+    base_args, _ = _common_parser().parse_known_args(argv)
     cfg = Config.load()
     llm.reset_usage()
 
-    # A scope flag needs a keyword to attach to. --keyword itself needs at least
-    # one scope: a country (the classic post) or a provider (a marketplace post
-    # that spans countries). --category alone is not enough to ground an article.
-    scoped = bool(args.country or args.provider)
-    if scoped and not args.keyword:
+    if not base_args.keyword:
         print(
-            "Error: --country / --provider must be used with --keyword."
-        )
-        return 1
-    if args.keyword and not scoped:
-        print(
-            "Error: --keyword needs --country and/or --provider so the article "
-            "has a subject."
-        )
-        return 1
-
-    if not args.keyword:
-        print(
-            "Error: give at least one --keyword, with --country and/or --provider "
+            "Error: give at least one --keyword, with the site's scope flags "
             "(see --help)."
         )
         return 1
 
     # Reject placeholder or empty keyword values.
-    for kw in args.keyword:
+    for kw in base_args.keyword:
         stripped = kw.strip()
         if not stripped or stripped == "...":
             print(
@@ -440,15 +633,15 @@ def main(argv: list[str]) -> int:
             )
             return 1
 
-    if len(args.title) > len(args.keyword):
+    if len(base_args.title) > len(base_args.keyword):
         print(
-            f"Error: {len(args.title)} --title value(s) were given for "
-            f"{len(args.keyword)} --keyword value(s); provide at most one title "
+            f"Error: {len(base_args.title)} --title value(s) were given for "
+            f"{len(base_args.keyword)} --keyword value(s); provide at most one title "
             "per keyword."
         )
         return 1
 
-    for kw, title in zip(args.keyword, args.title):
+    for kw, title in zip(base_args.keyword, base_args.title):
         title = title.strip()
         problem = keywords.title_keyword_problem(title, kw)
         if problem:
@@ -459,13 +652,36 @@ def main(argv: list[str]) -> int:
         cfg.require("db_url")
         engine = store.make_engine(cfg.db_url)
         store.ensure_schema(engine)
-        site = resolve_site(engine, args.site)
+        site = resolve_site(engine, base_args.site)
         data = load_data(site)
-        if not args.dry_run:
-            site.require_api()  # fail before spending any model calls
     except (RuntimeError, SiteError, DataError) as err:
         print(f"Error: {err}")
         return 1
+
+    generic = bool(site.axes)
+    if generic:
+        args = _scope_parser(site.axes).parse_args(argv)
+    else:
+        args = _parse_args(argv)
+        # A scope flag needs a keyword to attach to. --keyword itself needs at
+        # least one scope: a country (the classic post) or a provider (a
+        # marketplace post that spans countries). --category alone is not enough.
+        scoped = bool(args.country or args.provider)
+        if scoped and not args.keyword:
+            print("Error: --country / --provider must be used with --keyword.")
+            return 1
+        if args.keyword and not scoped:
+            print(
+                "Error: --keyword needs --country and/or --provider so the article "
+                "has a subject."
+            )
+            return 1
+
+    if not args.dry_run:
+        problem = site.api_problem()
+        if problem:
+            print(f"Error: {problem}")
+            return 1
 
     warning = data.stale_warning()
     if warning:
@@ -481,7 +697,11 @@ def main(argv: list[str]) -> int:
 
     ledger = load_ledger(engine, site.id)
 
-    targets = _build_cli_targets(args, countries, providers)
+    targets = (
+        _build_scope_targets(args, site, data)
+        if generic
+        else _build_cli_targets(args, countries, providers)
+    )
     if not targets:
         print("No valid keywords to generate. Exiting.")
         return 1
@@ -497,11 +717,17 @@ def main(argv: list[str]) -> int:
 
     errors = 0
     for target in targets:
-        err = _generate_for_target(
-            cfg, site, data, ledger, target, categories, category_names, args.dry_run,
-            all_country_names=all_country_names,
-            published=args.publish,
-        )
+        if generic:
+            err = _generate_for_scope_target(
+                cfg, site, data, ledger, target, args.dry_run,
+                published=args.publish,
+            )
+        else:
+            err = _generate_for_target(
+                cfg, site, data, ledger, target, categories, category_names, args.dry_run,
+                all_country_names=all_country_names,
+                published=args.publish,
+            )
         errors += err
 
     print(f"\nDone. {errors} error(s).")

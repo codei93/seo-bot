@@ -52,6 +52,20 @@ class Vocab:
     no_threshold_label: str = "no de-minimis relief"
     image_topic: str = "imports, customs, taxes, or trade"
     image_bad_example: str = "broad terms like 'electronics', or anything with a country name"
+    # Generic-axis wording. Defaults reproduce the original DutyPricing-shaped
+    # prompts exactly; a site using custom axes overrides them so prompts never
+    # talk about "countries" or "percentages" when its subject is different.
+    figure_noun: str = "percentages"
+    target_noun: str = "country"
+    niche_rule: str = (
+        "Every article must be about importing a specific category into ONE of "
+        "the allowed countries."
+    )
+    example_subject: str = "the landed cost on a sample order"
+    faq_answer_template: str = ""
+    cluster_templates: tuple[str, ...] = ()
+    fallback_h2_topics: tuple[str, ...] = ()
+    research_subject_template: str = ""
 
     @property
     def formula_adjective(self) -> str:
@@ -70,12 +84,28 @@ class Vocab:
 
 
 @dataclass(frozen=True)
+class AxisSpec:
+    """One scope axis a site declares, e.g. ``origin`` or ``visa_type``.
+
+    *key* names the axis in the site's facts file and API scope payload;
+    *label* is how prompts and traces name it; *flag* is the CLI flag (without
+    ``--``) used to supply a value. A site that declares no axes uses the
+    built-in country/category/provider profile.
+    """
+
+    key: str
+    label: str
+    flag: str
+    help: str = ""
+
+
+@dataclass(frozen=True)
 class PageLink:
     """A page on the site tied to one scope axis (e.g. a country page).
 
     *path* and *anchor* are templates; ``{key}`` and ``{name}`` are filled from
-    the scope entity (e.g. ``/{key}`` -> ``/ke``, ``{name} import duty
-    calculator`` -> ``Kenya import duty calculator``).
+    the scope entity, plus ``{<axis>_key}``/``{<axis>_name}`` for any other
+    entities in the same scope (e.g. a route page ``/{origin_key}/{key}``).
     """
 
     path: str
@@ -112,6 +142,7 @@ class Site:
     vocab: "Vocab"
     about_file_path: str                # path or URL to this site's facts file (app/facts.py)
     reference_paths: Mapping[str, str]  # kind -> path or URL (app/generation/references.py)
+    axes: tuple[AxisSpec, ...] = ()     # empty = legacy country/category/provider profile
 
     # ── URLs ─────────────────────────────────────────────────────────────────
 
@@ -122,13 +153,36 @@ class Site:
     def blog_url(self) -> str:
         return f"{self.base_url}{self.blog_path}"
 
-    def page_link(self, axis: str, key: str, name: str) -> tuple[str, str] | None:
-        """``(url, anchor)`` of the page for *axis*/*key*, or None if the site has none."""
+    def page_link(
+        self,
+        axis: str,
+        key: str,
+        name: str,
+        extra: Mapping[str, str] | None = None,
+    ) -> tuple[str, str] | None:
+        """``(url, anchor)`` of the page for *axis*/*key*, or None if the site has none.
+
+        *extra* supplies additional template values (e.g. ``origin_key``),
+        which let a route page combine two scope entities. A template referring
+        to a value that isn't present returns None rather than a broken URL.
+        """
         page = self.pages.get(axis)
         if page is None:
             return None
-        url = f"{self.base_url}{page.path.format(key=key, name=name)}"
-        return url, page.anchor.format(key=key, name=name)
+        values = {"key": key, "name": name, **(extra or {})}
+        try:
+            path = page.path.format(**values)
+            anchor = page.anchor.format(**values)
+        except KeyError:
+            return None
+        return f"{self.base_url}{path}", anchor
+
+    def axis(self, key: str) -> AxisSpec | None:
+        """The declared `AxisSpec` for *key*, or None."""
+        for spec in self.axes:
+            if spec.key == key:
+                return spec
+        return None
 
     # ── API endpoint (token comes from the site row) ─────────────────────────
 
@@ -242,7 +296,52 @@ def _parse_site(row: Mapping, reference_paths: Mapping[str, str]) -> Site:
         vocab=_parse_vocab(row.get("vocab"), site_id),
         about_file_path=_text(row, "about_file_path"),
         reference_paths=dict(reference_paths),
+        axes=_parse_axes(row.get("axes"), site_id),
     )
+
+
+def _string_tuple(raw: object, field: str, site_id: str) -> tuple[str, ...] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not all(isinstance(q, str) and q.strip() for q in raw):
+        raise SiteError(f"Site {site_id!r}: vocab.{field} must be a list of non-empty strings.")
+    return tuple(q.strip() for q in raw)
+
+
+def _parse_axes(raw: object, site_id: str) -> tuple[AxisSpec, ...]:
+    """Parse a site's declared scope axes; empty/absent means the built-in profile."""
+    if raw is None or raw == {} or raw == []:
+        return ()
+    if isinstance(raw, dict):
+        entries = [(key, value) for key, value in raw.items()]
+    elif isinstance(raw, list):
+        entries = []
+        for item in raw:
+            if not isinstance(item, dict):
+                raise SiteError(f"Site {site_id!r}: each axes entry must be an object.")
+            entries.append((item.get("key"), item))
+    else:
+        raise SiteError(f"Site {site_id!r}: axes must be an object or a list.")
+
+    specs: list[AxisSpec] = []
+    seen: set[str] = set()
+    for key, spec in entries:
+        if not isinstance(key, str) or not key.strip():
+            raise SiteError(f"Site {site_id!r}: every axis needs a key.")
+        key = key.strip()
+        if not isinstance(spec, dict):
+            raise SiteError(f"Site {site_id!r}: axes.{key} must be an object.")
+        label = _text(spec, "label")
+        if not label:
+            raise SiteError(f"Site {site_id!r}: axes.{key}.label is required.")
+        flag = _text(spec, "flag") or key.replace("_", "-")
+        if flag.startswith("-") or not re.match(r"^[a-z0-9][a-z0-9-]*$", flag):
+            raise SiteError(f"Site {site_id!r}: axes.{key}.flag must be lowercase letters/digits/`-`.")
+        if key in seen:
+            raise SiteError(f"Site {site_id!r}: duplicate axis {key!r}.")
+        seen.add(key)
+        specs.append(AxisSpec(key=key, label=label, flag=flag, help=_text(spec, "help")))
+    return tuple(specs)
 
 
 def _parse_vocab(raw: object, site_id: str) -> Vocab:
@@ -252,17 +351,31 @@ def _parse_vocab(raw: object, site_id: str) -> Vocab:
     if not isinstance(raw, dict):
         raise SiteError(f"Site {site_id!r}: vocab must be an object.")
     defaults = Vocab()
-    charges = raw.get("charge_names")
-    if charges is not None and (
-        not isinstance(charges, list) or not all(isinstance(c, str) and c.strip() for c in charges)
-    ):
-        raise SiteError(f"Site {site_id!r}: vocab.charge_names must be a list of non-empty strings.")
+    charges = _string_tuple(raw.get("charge_names"), "charge_names", site_id)
+    cluster_templates = _string_tuple(
+        raw.get("cluster_templates"), "cluster_templates", site_id
+    )
+    fallback_h2_topics = _string_tuple(
+        raw.get("fallback_h2_topics"), "fallback_h2_topics", site_id
+    )
     return Vocab(
         rate_noun=_text(raw, "rate_noun") or defaults.rate_noun,
-        charge_names=tuple(c.strip() for c in charges) if charges else defaults.charge_names,
+        charge_names=charges if charges else defaults.charge_names,
         formula_name=_text(raw, "formula_name") or defaults.formula_name,
         threshold_label=_text(raw, "threshold_label") or defaults.threshold_label,
         no_threshold_label=_text(raw, "no_threshold_label") or defaults.no_threshold_label,
         image_topic=_text(raw, "image_topic") or defaults.image_topic,
         image_bad_example=_text(raw, "image_bad_example") or defaults.image_bad_example,
+        figure_noun=_text(raw, "figure_noun") or defaults.figure_noun,
+        target_noun=_text(raw, "target_noun") or defaults.target_noun,
+        niche_rule=_text(raw, "niche_rule") or defaults.niche_rule,
+        example_subject=_text(raw, "example_subject") or defaults.example_subject,
+        faq_answer_template=_text(raw, "faq_answer_template")
+        or defaults.faq_answer_template,
+        cluster_templates=cluster_templates if cluster_templates else defaults.cluster_templates,
+        fallback_h2_topics=(
+            fallback_h2_topics if fallback_h2_topics else defaults.fallback_h2_topics
+        ),
+        research_subject_template=_text(raw, "research_subject_template")
+        or defaults.research_subject_template,
     )

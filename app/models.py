@@ -6,7 +6,17 @@ Pure types only — no I/O, no business logic, no imports from other app modules
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+
+@dataclass(frozen=True)
+class Entity:
+    """One thing on a scope axis, e.g. Kenya on the ``country`` axis."""
+
+    key: str                       # stable identifier, sent to the site's API
+    name: str                      # human name, used in prose
+    attrs: Mapping[str, Any] = field(default_factory=dict)  # extra columns (currency, URL, …)
 
 
 @dataclass(frozen=True)
@@ -83,6 +93,11 @@ class ArticleContext:
     rate_lines: list[str]        # pre-formatted "Category: X% duty, Y% VAT, ..."
     category_names: list[str]    # categories available for this target
     provider: Provider | None = None
+    # Generic scope path for sites that declare their own axes in `Site.axes`
+    # (e.g. an origin/destination/visa_type site). Empty on legacy sites.
+    entity_scope: tuple[tuple[str, Entity], ...] = ()
+    fact_lines: tuple[str, ...] = ()
+    scope_options: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -179,16 +194,17 @@ class KeywordTarget:
     secondary_keywords: tuple[str, ...] = ()  # custom cluster; empty = use build_cluster
     provider: Provider | None = None
     title: str | None = None  # exact editorial title override; None = model-generated
+    entity_scope: tuple[tuple[str, Entity], ...] = ()  # generic axes path
 
     @property
     def is_valid(self) -> bool:
         """True when the target names at least one axis to write about.
 
-        A keyword with no country, no category, and no provider has nothing to
-        ground the article in — the writer would have no rates, no formula
-        context, and nowhere to file the result.
+        A keyword with no country, no category, and no provider (and no generic
+        entity scope) has nothing to ground the article in — the writer would
+        have no facts, no formula context, and nowhere to file the result.
         """
-        return bool(self.country or self.provider or self.category)
+        return bool(self.country or self.provider or self.category or self.entity_scope)
 
     @property
     def is_provider_only(self) -> bool:

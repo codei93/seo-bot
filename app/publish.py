@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import time
 from dataclasses import dataclass
+from typing import Mapping
 
 import requests
 from slugify import slugify
@@ -108,30 +109,36 @@ def build_payload(
     draft: Draft,
     site: Site,
     *,
-    country: Country | None,
-    category: Category | None,
-    provider: Provider | None,
+    country: Country | None = None,
+    category: Category | None = None,
+    provider: Provider | None = None,
     cover_url: str | None,
     keyword: str,
     secondary_keywords: tuple[str, ...] = (),
     published: bool = False,
+    scope: Mapping[str, str] | None = None,
 ) -> dict:
     """Assemble the JSON body sent to the site's endpoint. Pure (no I/O).
 
     `scope` carries only the axes the post is actually about, as entity keys
     (the same keys as the site's `data.json`); the endpoint maps them to its own
-    records. `is_published` is omitted by default so posts arrive as drafts;
+    records. When *scope* is given (a custom-axis site) it is used verbatim
+    instead of building the legacy country/category/provider scope.
+    `is_published` is omitted by default so posts arrive as drafts;
     *published=True* adds it explicitly for sites that support immediate
     publication.
     """
     body = _compose_body(draft, keyword)
-    scope: dict[str, str] = {}
-    if country is not None:
-        scope["country"] = country.id
-    if category is not None:
-        scope["category"] = category.id
-    if provider is not None:
-        scope["provider"] = provider.id
+    if scope is not None:
+        scope_dict = {str(k): str(v) for k, v in scope.items() if v}
+    else:
+        scope_dict = {}
+        if country is not None:
+            scope_dict["country"] = country.id
+        if category is not None:
+            scope_dict["category"] = category.id
+        if provider is not None:
+            scope_dict["provider"] = provider.id
 
     payload = {
         "title": draft.title,
@@ -145,7 +152,7 @@ def build_payload(
         "read_time_mins": _read_time(body),
         "keyword": keyword,
         "secondary_keywords": list(secondary_keywords),
-        "scope": scope,
+        "scope": scope_dict,
     }
     if published:
         payload["is_published"] = True
@@ -216,6 +223,37 @@ def publish_draft(
     if dry_run:
         return PublishResult(slug, "created", "dry-run (not sent)")
 
+    return _send(site, payload, idempotency_key(site.id, keyword), retries=retries, backoff=backoff)
+
+
+def publish_scope_draft(
+    site: Site,
+    draft: Draft,
+    scope: Mapping[str, str],
+    cover_url: str | None,
+    *,
+    keyword: str,
+    secondary_keywords: tuple[str, ...] = (),
+    dry_run: bool = False,
+    retries: int = 2,
+    backoff: float = 2.0,
+    published: bool = False,
+) -> PublishResult:
+    """Validate and send a draft for a custom-axis site (see `publish_draft`)."""
+    slug = slugify(draft.title)
+    clean = {str(k): str(v) for k, v in scope.items() if v}
+    if not clean:
+        return PublishResult(
+            slug, "rejected", "draft has no scope entities to file it under"
+        )
+
+    payload = build_payload(
+        draft, site,
+        cover_url=cover_url, keyword=keyword, secondary_keywords=secondary_keywords,
+        published=published, scope=clean,
+    )
+    if dry_run:
+        return PublishResult(slug, "created", "dry-run (not sent)")
     return _send(site, payload, idempotency_key(site.id, keyword), retries=retries, backoff=backoff)
 
 
