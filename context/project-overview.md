@@ -81,9 +81,9 @@ code and not in a target site's database:
 - `keywords` — every keyword used on a site, linked to its post and tagged
   `primary` or `secondary`.
 
-The `uploads/dutypricing/` and `uploads/cleartariff/` folders are version-controlled
-seed sources for site profiles and references; the running bot reads the
-database rows, not those folders directly. A site's facts file is a schema-1
+The `uploads/dutypricing/` folder is the version-controlled seed source for the
+DutyPricing profile and references; the running bot reads the database rows,
+not those folders directly. A site's facts file is a schema-1
 JSON document containing `axes`, `facts`, and published `posts`; the loader
 rejects malformed data and warns when the file is over 30 days old.
 

@@ -29,8 +29,8 @@ There is no frontend build or lint command in this repo.
 
 This is the most important architectural rule:
 
-- Do not hardcode DutyPricing or ClearTariff names, URLs, voices, categories,
-  charge names, thresholds, or link layouts in shared pipeline code.
+- Do not hardcode site-specific names, URLs, voices, categories, charge names,
+  thresholds, or link layouts in shared pipeline code.
 - Read site-specific values from `Site`, `SiteData`, `Refs`, and `Vocab`.
 - `Vocab` defaults exist only for backward compatibility; a site's explicit
   row values win.

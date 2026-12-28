@@ -34,7 +34,6 @@ matching DutyPricing branch).
 | Competitor research with real page reads and gap extraction | Done | `app/generation/research.py` |
 | Quality checks and bounded auto-fix loop | Done | `app/generation/quality.py`, `app/generation/writer.py` |
 | Database-backed sites, references, and keyword ledger | Done | `app/store.py`, `app/seed_site.py` |
-| Second real site (`cleartariff`) with zero shared-code changes | Done | `uploads/cleartariff/`, `tests/test_second_site.py` |
 | Site API tokens stored in `sites.api_token` | Done | `app/store.py`, `app/sites.py`, `app/publish.py`, `app/seed_site.py` |
 | Removed Supabase export path, `_docs/`, and `data_source` field | Done | `app/`, `tests/`, `README.md`, `context/` |
 | Project-level agent context and installed skills | Done | `AGENTS.md`, `context/`, `.agents/skills/`, `skills-lock.json`, `README.md` |

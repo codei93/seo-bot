@@ -29,7 +29,6 @@ There is no frontend phase. The `ui-*.md` files are not-applicable placeholders.
 | 5 | Competitor research: search + fetch top organic pages and extract a gap | Done | `app/generation/research.py` |
 | 6 | Post-write quality checks and bounded auto-fix loop | Done | `app/generation/quality.py`, `app/generation/writer.py` |
 | 7 | Database-backed sites, references, and keyword ledger (MySQL/SQLite) | Done | `app/store.py`, `app/sites.py`, `app/seed_site.py` |
-| 8 | Second real site (`cleartariff`) proving zero-code onboarding and isolation | Done | `uploads/cleartariff/`, `tests/test_second_site.py` |
 | 9 | Site API bearer tokens stored on the site row | Done | `app/store.py`, `app/sites.py`, `app/publish.py`, `app/seed_site.py` |
 | 10 | Agent context system: `AGENTS.md` + adapted `context/` files | Complete on `feat/app-context-files` | `AGENTS.md`, `context/*.md` |
 | 11 | Removed legacy Supabase exporter, `_docs/`, and `data_source` field | Complete on `feat/app-context-files` | `app/`, `tests/`, `README.md`, `context/` |
@@ -38,8 +37,8 @@ There is no frontend phase. The `ui-*.md` files are not-applicable placeholders.
 
 ## Build Rules
 
-- Keep the pipeline site-agnostic: no DutyPricing/ClearTariff literals in shared
-  logic; use `Site`, `Vocab`, `SiteData`, and `Refs`.
+- Keep the pipeline site-agnostic: no site-specific literals in shared logic;
+  use `Site`, `Vocab`, `SiteData`, and `Refs`.
 - Preserve the keyword gate: no generation, research, or model call before the
   ledger check; record usage only after a confirmed publish save.
 - Preserve draft-by-default publishing; published submissions require the
