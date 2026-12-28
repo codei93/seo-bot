@@ -280,46 +280,68 @@ def generate_draft(
     allowed = links.allowed_urls()
     fallback_cluster = tuple(cluster)
 
+    generic = bool(ctx.entity_scope)
     country_scoped = ctx.country is not None
-    category_scoped = bool(category)
+    category_scoped = bool(category) if not generic else False
     provider_name = ctx.provider.name if ctx.provider else ""
 
-    # A country-scoped post pins the model to its one country; a cross-country
-    # post gets the full allowed list so it can address them as a group.
-    scoped_countries = (
-        [ctx.country.name] if ctx.country else list(all_countries)
-    )
-
-    system = prompts.system_prompt(
-        scoped_countries,
-        all_categories,
-        keyword=keyword,
-        refs=refs,
-        site=site,
-        provider=provider_name,
-        country_scoped=country_scoped,
-        category_scoped=category_scoped,
-        forced_title=forced_title,
-    )
-    rate_lines = filter_rate_lines(ctx, category)
-    user = prompts.user_prompt(
-        ctx.country.name if ctx.country else "",
-        ctx.country.currency_code if ctx.country else "",
-        ctx.country.de_minimis_usd if ctx.country else 0.0,
-        rate_lines,
-        category=category or "",
-        keyword=keyword,
-        research=research,
-        cluster=cluster,
-        links=links,
-        refs=refs,
-        site=site,
-        required_cluster=bool(required_keywords),
-        provider=provider_name,
-        provider_url=ctx.provider.base_url if ctx.provider else "",
-        all_countries=all_countries,
-        forced_title=forced_title,
-    )
+    if generic:
+        system = prompts.scope_system_prompt(
+            ctx,
+            keyword=keyword,
+            refs=refs,
+            site=site,
+            forced_title=forced_title,
+        )
+        rate_lines = list(ctx.fact_lines)
+        user = prompts.scope_user_prompt(
+            ctx,
+            keyword=keyword,
+            research=research,
+            cluster=cluster,
+            links=links,
+            refs=refs,
+            site=site,
+            required_cluster=bool(required_keywords),
+            forced_title=forced_title,
+        )
+    else:
+        # A country-scoped post pins the model to its one country; a cross-country
+        # post gets the full allowed list so it can address them as a group.
+        scoped_countries = (
+            [ctx.country.name] if ctx.country else list(all_countries)
+        )
+        system = prompts.system_prompt(
+            scoped_countries,
+            all_categories,
+            keyword=keyword,
+            refs=refs,
+            site=site,
+            provider=provider_name,
+            country_scoped=country_scoped,
+            category_scoped=category_scoped,
+            forced_title=forced_title,
+        )
+        rate_lines = filter_rate_lines(ctx, category)
+        user = prompts.user_prompt(
+            ctx.country.name if ctx.country else "",
+            ctx.country.currency_code if ctx.country else "",
+            ctx.country.de_minimis_usd if ctx.country else 0.0,
+            rate_lines,
+            category=category or "",
+            keyword=keyword,
+            research=research,
+            cluster=cluster,
+            links=links,
+            refs=refs,
+            site=site,
+            required_cluster=bool(required_keywords),
+            provider=provider_name,
+            provider_url=ctx.provider.base_url if ctx.provider else "",
+            all_countries=all_countries,
+            forced_title=forced_title,
+        )
+    scope_label = " · ".join(entity.name for _, entity in ctx.entity_scope) if generic else None
     messages = [{"role": "user", "content": f"{system}\n\n{user}"}]
 
     # Quality checks need the same kwargs _to_draft used, so a fix-round can
@@ -374,6 +396,7 @@ def generate_draft(
                 ctx.country.name if ctx.country else None,
                 cta=site.cta,
                 vocab=site.vocab,
+                scope_label=scope_label,
                 fallback_cluster=fallback_cluster,
                 allowed_urls=allowed,
                 category_required=category_scoped,
@@ -467,6 +490,7 @@ def _draft_with_backfilled_keywords(
     *,
     cta: str,
     vocab: Vocab,
+    scope_label: str | None = None,
     fallback_cluster: tuple[str, ...],
     allowed_urls: set[str],
     category_required: bool = True,
@@ -491,5 +515,7 @@ def _draft_with_backfilled_keywords(
         keyword=keyword,
         forced_title=forced_title,
     )
-    faqs = keywords_mod.backfill_faqs(draft.faqs, missing, country, cta, vocab=vocab)
+    faqs = keywords_mod.backfill_faqs(
+        draft.faqs, missing, country, cta, vocab=vocab, scope_label=scope_label
+    )
     return replace(draft, faqs=faqs)

@@ -56,7 +56,8 @@ The operator provides `--keyword` plus at least one scope axis, and optionally
 
 ## Scope Model
 
-A post can be scoped by up to three optional axes from the site's facts file:
+A post can be scoped by up to three optional axes from the site's facts file.
+Sites without custom `axes` use the legacy DutyPricing shape:
 
 - `--country` (plus optional `--category`) — grounded in that country's real
   facts.
@@ -64,9 +65,12 @@ A post can be scoped by up to three optional axes from the site's facts file:
 - `--provider` + `--country` — marketplace topic grounded in that country's
   real rates.
 
-Only the axes that are set are sent to the model and to the site API; omitted
-axes are not represented as blank fields. A target with no scope axis is
-rejected, as is a category-scoped draft whose category the site does not carry.
+Sites that declare `axes` in `site.json` (e.g. VisaViewing's `origin`,
+`destination`, `visa_type`) get a repeatable `--<flag>` CLI argument per axis
+and use the generic scope pipeline. Entity keys are sent to the site API in
+`scope`; omitted axes are not represented as blank fields. A target with no
+scope axis is rejected, as is a category-scoped draft whose category the site
+does not carry.
 
 ## Sites and Data
 
@@ -81,9 +85,9 @@ code and not in a target site's database:
 - `keywords` — every keyword used on a site, linked to its post and tagged
   `primary` or `secondary`.
 
-The `uploads/dutypricing/` folder is the version-controlled seed source for the
-DutyPricing profile and references; the running bot reads the database rows,
-not those folders directly. A site's facts file is a schema-1
+The `uploads/dutypricing/` and `uploads/visaviewing/` folders are the
+version-controlled seed sources for those site profiles and references; the
+running bot reads the database rows, not those folders directly. A site's facts file is a schema-1
 JSON document containing `axes`, `facts`, and published `posts`; the loader
 rejects malformed data and warns when the file is over 30 days old.
 

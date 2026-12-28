@@ -45,6 +45,7 @@ sites = sa.Table(
     sa.Column("image_fallbacks", sa.JSON),      # list[str]
     sa.Column("links", sa.JSON),                # {home_anchor, blog, post_path, pages}
     sa.Column("vocab", sa.JSON),                # see app.sites.Vocab
+    sa.Column("axes", sa.JSON),                 # scope axes; null/empty = legacy profile
     sa.Column("api_url", sa.String(500)),
     sa.Column("api_token", sa.String(500), nullable=False, server_default=sa.text("''")),
     sa.Column("about_file_path", sa.String(1000)),   # path or URL to this site's facts file
@@ -103,11 +104,13 @@ def ensure_schema(engine: Engine) -> None:
     """Create missing tables and add newer columns to existing ones. Safe to call every run."""
     metadata.create_all(engine)
     columns = {col["name"] for col in sa.inspect(engine).get_columns("sites")}
-    if "api_token" not in columns:
-        with engine.begin() as conn:
+    with engine.begin() as conn:
+        if "api_token" not in columns:
             conn.execute(sa.text(
                 "ALTER TABLE sites ADD COLUMN api_token VARCHAR(500) NOT NULL DEFAULT ''"
             ))
+        if "axes" not in columns:
+            conn.execute(sa.text("ALTER TABLE sites ADD COLUMN axes JSON"))
 
 
 # ── Sites (read, + a small write API for seeding/admin use) ─────────────────

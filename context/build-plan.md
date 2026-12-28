@@ -32,6 +32,7 @@ There is no frontend phase. The `ui-*.md` files are not-applicable placeholders.
 | 9 | Site API bearer tokens stored on the site row | Done | `app/store.py`, `app/sites.py`, `app/publish.py`, `app/seed_site.py` |
 | 10 | Agent context system: `AGENTS.md` + adapted `context/` files | Complete on `feat/app-context-files` | `AGENTS.md`, `context/*.md` |
 | 11 | Removed legacy Supabase exporter, `_docs/`, and `data_source` field | Complete on `feat/app-context-files` | `app/`, `tests/`, `README.md`, `context/` |
+| 12 | Generic custom-axis pipeline + VisaViewing onboarding | Complete on `feat/onboard-visaviewing` | `app/{models,facts,sites,store,seed_site,publish}.py`, `app/generation/*`, `main.py`, `uploads/visaviewing/`, `tests/test_scope_site.py` |
 
 ---
 
@@ -54,7 +55,8 @@ There is no frontend phase. The `ui-*.md` files are not-applicable placeholders.
 ## Adding or Changing a Site
 
 1. Create/update the site row and `site_references` rows, typically by editing
-   `uploads/<slug>/site.json` and its `references/` folder, then running:
+   `uploads/<slug>/site.json` (including `axes` if the site uses custom scope
+   axes) and its `references/` folder, then running:
 
    ```bash
    .venv/bin/python -m app.seed_site \
@@ -72,6 +74,9 @@ There is no frontend phase. The `ui-*.md` files are not-applicable placeholders.
 
    ```bash
    .venv/bin/python main.py --site <slug> --dry-run --keyword "..." --country <CODE>
+   # Custom-axis site (e.g. visaviewing):
+   .venv/bin/python main.py --site visaviewing --dry-run \
+     --keyword "..." --origin NG --destination US --visa-type usa-b1b2
    ```
 
 5. Add/adjust tests (site profiles, vocab leakage, facts, ledger isolation).

@@ -19,8 +19,9 @@ default. Pass `--publish` to submit the generated posts as published instead.
 You choose the keywords (for example from Google Keyword Planner and Search
 Console) and say what each post is about:
 
-- `--keyword` plus at least one of `--country` / `--provider` (the axes DutyPricing
-  uses; see below).
+- `--keyword` plus at least one scope axis: DutyPricing uses `--country` /
+  `--provider`; sites that declare custom `axes` (e.g. VisaViewing) get a
+  repeatable `--<flag>` argument per axis (see below).
 - `--site` picks the site; it is optional while only one exists.
 
 ## Sites
@@ -57,11 +58,26 @@ prompt explicitly forbids stating any (including "typical" or "around X%"). It
 explains the landed-cost formula and sends the reader to the calculator instead.
 Its worked example uses clearly-labelled hypothetical rates.
 
-> This country/category/provider axis model is intentionally DutyPricing-shaped
-> and not meant to be generalised further — it will only ever be used for
-> tax/duty-style sites. What *is* per site, and lives entirely in the database
-> row rather than in code, is everything about a site's own voice: brand,
-> links, API, cover fallbacks, terminology (`vocab`), and references.
+### Custom scope axes (VisaViewing)
+
+Sites can declare their own axes under `axes` in `site.json` (stored in
+`sites.axes`). VisaViewing uses `origin`, `destination`, and `visa_type`:
+
+```bash
+python main.py --site visaviewing --dry-run \
+  --keyword "Does a Nigerian citizen need a visa for the USA?" \
+  --origin NG --destination US --visa-type usa-b1b2
+```
+
+Each `AxisSpec` has `key`, `label`, `flag` (default `key.replace("_", "-")`),
+and `help`. Entities are resolved from the facts file by key, name, or
+`attrs.code` (so ISO codes like `NG` work), and the resolved entity keys are
+sent to the site API as `scope`. Sites without `axes` keep the legacy
+country/category/provider path unchanged.
+
+What is per site, and lives entirely in the database row rather than in code,
+is everything about a site's own voice: brand, links, API, cover fallbacks,
+terminology (`vocab`), and references.
 
 ---
 
@@ -347,7 +363,7 @@ Three tables:
 
 | Table | Holds | Written by |
 | --- | --- | --- |
-| `sites` | One row per site — the same fields `site.json` used to hold (name, intro, links, vocab, api_url, `api_token`, `about_file_path`). | An operator / `app/seed_site.py` / a future admin panel |
+| `sites` | One row per site — the same fields `site.json` used to hold (name, intro, links, vocab, axes, api_url, `api_token`, `about_file_path`). | An operator / `app/seed_site.py` / a future admin panel |
 | `site_references` | One row per (site, reference kind) — `file_path` is a local path or an http(s) URL. | Same as above |
 | `keywords` | Every keyword ever used per site, linked to its post by a real foreign key. | The bot itself, via `app/ledger.py` |
 
@@ -361,7 +377,11 @@ The bot creates the tables itself on first use (`store.ensure_schema`, a plain
 migration step. It has full read/write rights on all three tables; there's no
 reduced-permission mode, since it's the bot's own database.
 
-**Seeding a site from files:** `uploads/dutypricing/{site.json,references/}` and
+**Seeding a site from files:** `uploads/visaviewing/{site.json,references/}` and
+`uploads/visaviewing/data.json` are the same version-controlled source for the
+VisaViewing site (seed with the same `app.seed_site` command, passing
+`--config uploads/visaviewing/site.json`, its references folder, and its facts
+file). `uploads/dutypricing/{site.json,references/}` and
 the generated facts snapshot `uploads/dutypricing/data.json` are kept in this
 repo as version-controlled, reviewable sources for DutyPricing's own config
 and facts (not read by the bot directly anymore). Load them into the database
@@ -466,6 +486,8 @@ already been covered for a site.
    `seed_site --api-token`, direct SQL, or an admin panel).
 4. Check it end to end without sending anything:
    `python3 main.py --site <slug> --dry-run --keyword "..." --country ...`
+   (for a custom-axis site, pass its own flags instead, e.g.
+   `--origin NG --destination US --visa-type usa-b1b2`).
 
 ## DutyPricing setup
 
@@ -476,6 +498,15 @@ live (the bot warns when the file is over 30 days old). DutyPricing's site must
 also expose the blog-post API endpoint described in `context/architecture.md`,
 including the `faqs jsonb` column on `blog_posts` that it stores each post's FAQ
 in.
+
+## VisaViewing setup
+
+VisaViewing's tracked source is `uploads/visaviewing/{site.json,references/,data.json}`.
+`data.json` is exported from VisaViewing's Supabase via `npm run export:facts`
+in that repo, or rebuilt offline from `supabase/seed/*.sql`. Its API endpoint is
+`POST https://visaview.com/api/blog-posts`, requiring the `VISAVIEWING_API_TOKEN`
+bearer token on both ends (the endpoint fails closed when unset). Publish uses
+`--site visaviewing --origin ... --destination ... --visa-type ...`.
 
 ---
 
@@ -557,6 +588,9 @@ network call:
   API settings from the environment.
 - `test_seed_site.py` — loading a `site.json`-shaped file (+ references folder)
   into the database, including the real committed DutyPricing files.
+- `test_scope_site.py` — custom `axes` parsing/persistence and the full generic
+  scope pipeline (context, cluster, research fallback, links, prompts, writer
+  FAQ backfill, payload/dry-run, end-to-end CLI, validation errors).
 - `test_facts.py` — facts-file parsing, validation, lookup and freshness, local
   and remote (`about_file_path` as a path or an http(s) URL).
 - `test_publish_api.py` — the wire contract with a site's endpoint: headers, body,
